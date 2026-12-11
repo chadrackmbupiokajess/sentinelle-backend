@@ -156,6 +156,8 @@ def deconnexion(requete):
         services.supprimer_session(jeton)
         if compte:
             temps_reel.retirer(compte.id)
+            if compte.etablissement_id is not None:
+                temps_reel.publier(compte.etablissement_id)
     return Response(status=204)
 
 

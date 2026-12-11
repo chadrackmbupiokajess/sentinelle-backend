@@ -105,7 +105,7 @@ def evenements_depuis(curseur: int, compte: Compte) -> tuple[list[dict], int]:
 # Présence des soignants
 # ==========================================================================
 def marquer_present(compte: Compte) -> bool:
-    """Enregistre le passage du soignant. Renvoie True s'il n'était pas déjà en ligne."""
+    """Enregistre le heartbeat. Renvoie True si le signal était expiré."""
     t = time.time()
     with transaction.atomic():
         ancien = Presence.objects.filter(compte=compte).values_list("vu_le", flat=True).first()
@@ -118,18 +118,20 @@ def retirer(compte_id: int) -> None:
 
 
 def expirer_bientot(compte_id: int) -> None:
-    """Fermeture d'un WebSocket : le compte reste « en ligne » 25 s, le temps qu'un autre
-    de ses appareils encore connecté se signale (ping toutes les 20 s)."""
+    """Laisse 25 s à un autre appareil pour renouveler son heartbeat après une fermeture."""
     Presence.objects.filter(compte_id=compte_id).update(
         vu_le=time.time() - settings.SENTINELLE_PRESENCE_S + 25
     )
 
 
 def comptes_en_ligne(etab_id: int) -> dict[int, dict]:
-    limite = time.time() - settings.SENTINELLE_PRESENCE_S
+    """Un compte reste en ligne tant qu'une session valide existe, même si le mobile dort."""
     lignes = Compte.objects.filter(
-        etablissement_id=etab_id, statut="actif", presence__vu_le__gte=limite
-    ).values("id", "nom", "role")
+        etablissement_id=etab_id,
+        etablissement__actif=True,
+        statut="actif",
+        sessions__expire_le__gt=maintenant(),
+    ).values("id", "nom", "role").distinct()
     return {c["id"]: c for c in lignes}
 
 

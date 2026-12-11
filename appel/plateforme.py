@@ -8,15 +8,13 @@ ces statistiques et aux actions de gestion (créer, renommer, suspendre, dépann
 
 from __future__ import annotations
 
-import time
 from datetime import timedelta
 
-from django.conf import settings
 from django.db.models import Count, Max, Q, Sum
 
 from . import services
 from . import vocabulaire
-from .models import Alerte, Chambre, Compte, Etablissement, Presence, Sejour, SessionSoignant, TypeEtablissement
+from .models import Alerte, Chambre, Compte, Etablissement, Sejour, SessionSoignant, TypeEtablissement
 from .outils import ErreurMetier, empreinte_jeton, iso, maintenant
 
 STATUTS_ACTIFS = Alerte.STATUTS_ACTIFS
@@ -85,9 +83,14 @@ def lister_etablissements() -> dict:
     )
     dernier_appel = _par_etablissement(Alerte.objects.all(), "chambre__etablissement", d=Max("cree_le"))
     en_ligne = _par_etablissement(
-        Presence.objects.filter(vu_le__gte=time.time() - settings.SENTINELLE_PRESENCE_S, compte__statut="actif"),
+        SessionSoignant.objects.filter(
+            expire_le__gt=t,
+            compte__statut="actif",
+            compte__etablissement__actif=True,
+            compte__etablissement__isnull=False,
+        ),
         "compte__etablissement",
-        n=Count("compte"),
+        n=Count("compte_id", distinct=True),
     )
     delais: dict[int, list[float]] = {}
     for etab_id, cree, accuse in Alerte.objects.filter(

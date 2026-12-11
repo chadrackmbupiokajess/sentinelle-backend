@@ -11,7 +11,7 @@ from datetime import timedelta
 from django.test import override_settings, TestCase
 from rest_framework.test import APIClient
 
-from .models import Compte, Etablissement, Sejour, TypeEtablissement
+from .models import Compte, Etablissement, Presence, Sejour, TypeEtablissement
 from .outils import TOUS_LES_LIMITEURS, maintenant
 
 
@@ -345,6 +345,26 @@ class TempsReelAjax(Base):
         chemin = "/api/temps-reel/soignant" + (f"?curseur={curseur}" if curseur is not None else "")
         r = self.api("get", chemin, jeton=jeton)[1]
         return [e["type"] for e in r["evenements"]], r
+
+    def test_compte_reste_en_ligne_jusqua_deconnexion(self):
+        from . import plateforme, temps_reel
+
+        compte = Compte.objects.get(id=self.bob_id)
+        Presence.objects.update_or_create(
+            compte=compte,
+            defaults={"vu_le": (maintenant() - timedelta(days=1)).timestamp()},
+        )
+        self.assertIn(self.bob_id, temps_reel.comptes_en_ligne(compte.etablissement_id))
+        lignes = plateforme.lister_etablissements()["etablissements"]
+        ligne = next(e for e in lignes if e["id"] == compte.etablissement_id)
+        self.assertEqual(ligne["en_ligne"], 2)
+
+        statut, _ = self.api("post", "/api/auth/deconnexion", jeton=self.bob)
+        self.assertEqual(statut, 204)
+        self.assertNotIn(self.bob_id, temps_reel.comptes_en_ligne(compte.etablissement_id))
+        lignes = plateforme.lister_etablissements()["etablissements"]
+        ligne = next(e for e in lignes if e["id"] == compte.etablissement_id)
+        self.assertEqual(ligne["en_ligne"], 1)
 
     def test_evenements_et_fermeture(self):
         types, r = self.sonder(self.bob)
