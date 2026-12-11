@@ -21,12 +21,16 @@ Remplacez partout `VOTRE_NOM` par votre nom d'utilisateur PythonAnywhere.
    mkvirtualenv sentinelle --python=python3.12
    cd ~/Sentinelle-la-colombe-django
    pip install -r requirements.txt
+   cp .env.example .env
    python manage.py migrate
    python manage.py collectstatic --noinput
    python manage.py check
    ```
 
    La dernière commande doit afficher `System check identified no issues`.
+   Avant le premier lancement, renseignez `.env` avec `DJANGO_SECRET_KEY`,
+   `SENTINELLE_HOTES`, `SENTINELLE_ORIGINES`, `SENTINELLE_HTTPS=1` et les clés VAPID.
+   Gardez ce fichier hors de Git.
 
 3. Votre compte de **propriétaire de la plateforme**, indispensable pour créer les établissements.
    Il sert sur la page `/plateforme` du site **et** sur l'admin Django du backend
@@ -69,7 +73,9 @@ Puis onglet **Web** → **Reload**.
 
 ### Réglages (fichier `.env`)
 
-Voir `.env.example`. Les plus utiles :
+Les valeurs de déploiement sont lues depuis `.env` (voir `.env.example`) ou depuis
+les variables d'environnement du serveur. Les variables déjà définies sur le serveur
+ont priorité sur `.env`. Ne mettez pas les secrets dans `settings.py`.
 
 - `SENTINELLE_ORIGINES=https://votre-site.vercel.app` : une fois l'adresse Vercel connue.
 - Clés de notifications push : `python generer_cles_push.py`, puis copiez les 2 lignes dans `.env`.

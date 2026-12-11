@@ -1,10 +1,4 @@
-"""
-Réglages Django de Sentinelle.
-
-Les valeurs sont écrites directement ci-dessous (bloc « RÉGLAGES ») : le dépôt GitHub est PRIVÉ.
-Une variable d'environnement, ou un fichier .env à côté de manage.py, reste prioritaire si besoin.
-Le chemin de la base et le HTTPS s'adaptent seuls : PythonAnywhere ou PC local.
-"""
+"""Réglages Django de Sentinelle, configurés par l'environnement ou .env."""
 
 from __future__ import annotations
 
@@ -12,66 +6,16 @@ import os
 import secrets
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 
-
-def _charger_env(chemin: Path) -> None:
-    """Lit un fichier .env simple (CLE=valeur). Les variables déjà définies sont prioritaires."""
-    if not chemin.is_file():
-        return
-    for ligne in chemin.read_text(encoding="utf-8").splitlines():
-        ligne = ligne.strip()
-        if not ligne or ligne.startswith("#") or "=" not in ligne:
-            continue
-        cle, _, valeur = ligne.partition("=")
-        cle, valeur = cle.strip(), valeur.strip()
-        if len(valeur) >= 2 and valeur[0] == valeur[-1] and valeur[0] in "'\"":
-            valeur = valeur[1:-1]
-        os.environ.setdefault(cle, valeur)
-
-
-_charger_env(BASE_DIR / ".env")
-
-# ==========================================================================
-# RÉGLAGES (dépôt privé) — à modifier ici
-# ==========================================================================
-# Sur PythonAnywhere (compte gescmlc) ou sur le PC ?
-EN_LIGNE = Path("/home/gescmlc").is_dir()
-
-REGLAGES = {
-    # Clé secrète Django (ne la changez pas une fois en ligne : les sessions de l'admin seraient perdues).
-    "DJANGO_SECRET_KEY": "jw_KuPkXtNC3gf39FfPz0AshFiCZxm4-pcS46XGws748usvFQ5d4K-zHTN-ekzo_YjQ",
-    # Base de données : fichier sentinelle.db à côté de manage.py (PC et PythonAnywhere).
-    # Il est exclu de git (.gitignore : *.db) : un « git pull » ne l'écrase jamais.
-    "SENTINELLE_BD": str(BASE_DIR / "sentinelle.db"),
-    # Adresse(s) du frontend autorisée(s) à appeler l'API (séparées par des virgules).
-    # En ligne : le site Vercel (+ localhost:3000 pour tester le frontend du PC contre l'API en ligne).
-    # Sur le PC : « * » (toutes), pour ouvrir le site depuis un téléphone du réseau local.
-    "SENTINELLE_ORIGINES": "https://jessna.vercel.app,http://localhost:3000" if EN_LIGNE else "*",
-    # Site en HTTPS (PythonAnywhere) : cookies sécurisés. 0 sur le PC (http://localhost).
-    "SENTINELLE_HTTPS": "1" if EN_LIGNE else "0",
-    # Noms de domaine acceptés par Django.
-    "SENTINELLE_HOTES": "gescmlc.pythonanywhere.com" if EN_LIGNE else "*",
-    # Notifications push (clés VAPID, générées pour Sentinelle).
-    "SENTINELLE_VAPID_PUBLIC_KEY": "BCYEeHOZbpwGDZf022weipYC_j4XI1YLLxMqFsMERLot4KhF69226aIFUMsl-8Z5qQv_hIT9fr8jjVeqso5xIYc",
-    "SENTINELLE_VAPID_PRIVATE_KEY": "lEIUTgzZCkr2ETMEvCU_M7rxMEkSljhtzVbAOqbBh7s",
-    # Contact exigé par les services de notification (Google, Apple) : l'adresse du site,
-    # ou « mailto:votre@adresse » si vous préférez être contacté par e-mail.
-    "SENTINELLE_VAPID_SUBJECT": "https://jessna.vercel.app",
-    # --- VPS uniquement -------------------------------------------------------
-    # Envoi des notifications en arrière-plan (fil d'exécution) : "1" sur le VPS seulement.
-    # PythonAnywhere désactive les fils d'exécution des applications web : l'envoi y reste direct.
-    "SENTINELLE_PUSH_ARRIERE_PLAN": "0",
-    # WebSockets (Django Channels, serveur uvicorn) : "1" sur le VPS.
-    "SENTINELLE_WEBSOCKET": "0",
-    # Plusieurs processus uvicorn : Redis obligatoire, ex. "redis://localhost:6379/0".
-    "SENTINELLE_REDIS_URL": "",
-}
+load_dotenv(BASE_DIR / ".env")
 
 
 def env(nom: str, defaut: str = "") -> str:
-    """Variable d'environnement (ou .env), sinon valeur du bloc RÉGLAGES, sinon la valeur par défaut."""
-    return os.environ.get(nom, REGLAGES.get(nom, defaut)).strip()
+    """Lit une valeur d'environnement ou de .env, sinon utilise la valeur par défaut."""
+    return os.environ.get(nom, defaut).strip()
 
 
 def env_bool(nom: str, defaut: bool = False) -> bool:
@@ -83,7 +27,7 @@ def env_liste(nom: str, defaut: str) -> list[str]:
 
 
 def _cle_secrete() -> str:
-    """DJANGO_SECRET_KEY (bloc RÉGLAGES), sinon une clé générée une fois et conservée dans .cle_secrete."""
+    """Lit DJANGO_SECRET_KEY ou en génère et conserve une si elle manque."""
     cle = env("DJANGO_SECRET_KEY")
     if cle:
         return cle
@@ -150,7 +94,9 @@ TEMPLATES = [
 # Base de données : SQLite par défaut (fichier SENTINELLE_BD, hors du dépôt git).
 # Pour PostgreSQL plus tard (SaaS), remplacez simplement ce bloc.
 # --------------------------------------------------------------------------
-CHEMIN_BD = Path(env("SENTINELLE_BD", str(BASE_DIR / "sentinelle.db")))
+CHEMIN_BD = Path(env("SENTINELLE_BD", "sentinelle.db"))
+if not CHEMIN_BD.is_absolute():
+    CHEMIN_BD = BASE_DIR / CHEMIN_BD
 try:
     CHEMIN_BD.parent.mkdir(parents=True, exist_ok=True)  # si un autre dossier est choisi
 except OSError:
