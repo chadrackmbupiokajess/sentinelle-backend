@@ -11,7 +11,7 @@ from datetime import timedelta
 from django.test import override_settings, TestCase
 from rest_framework.test import APIClient
 
-from .models import Compte, Etablissement, Presence, Sejour, TypeEtablissement
+from .models import Compte, Etablissement, JetonPushMobile, Presence, Sejour, TypeEtablissement
 from .outils import TOUS_LES_LIMITEURS, maintenant
 
 
@@ -235,6 +235,26 @@ class Isolation(Base):
         self.zoe, self.b = self.etablissement_actif("Hôpital B", "zoe")
         self.bob, self.bob_id = self.soignant("bob", self.a, self.alice)
 
+    def test_push_appel_a_haute_priorite(self):
+        from unittest import mock
+
+        from appel import push
+
+        abonnement = {"endpoint": "https://push.exemple/1", "p256dh": "p", "auth": "a", "compte_id": self.bob_id}
+        with (
+            override_settings(
+                SENTINELLE_VAPID_PRIVATE_KEY="cle",
+                SENTINELLE_VAPID_SUBJECT="mailto:test@example.com",
+            ),
+            mock.patch.object(push, "disponible", return_value=True),
+            mock.patch("pywebpush.webpush") as webpush,
+        ):
+            reussi, erreur = push.envoyer_abonnement(abonnement, {"type": "appel"})
+
+        self.assertTrue(reussi, erreur)
+        self.assertEqual(webpush.call_args.kwargs["ttl"], 86400)
+        self.assertEqual(webpush.call_args.kwargs["headers"], {"Urgency": "high"})
+
     def test_comptes(self):
         self.assertNotIn("bob", [c["identifiant"] for c in self.api("get", "/api/admin/comptes", jeton=self.zoe)[1]])
         self.assertEqual(self.api("post", f"/api/admin/comptes/{self.bob_id}/statut", {"statut": "desactive"}, self.zoe)[0], 404)
@@ -333,6 +353,111 @@ class Isolation(Base):
         self.api("post", "/api/messages", {"texte": "privé à A"}, self.alice)
         self.assertEqual(self.api("get", "/api/messages", jeton=self.zoe)[1], [])
         self.assertEqual(self.api("post", f"/api/messages-prives/{self.bob_id}", {"texte": "x"}, self.zoe)[0], 404)
+
+    def test_notifications_push_chat_et_urgence(self):
+        from unittest import mock
+
+        from appel import push
+
+        alice_id = Compte.objects.get(identifiant="alice", etablissement__slug=self.a).id
+        with mock.patch.object(push, "envoyer_etablissement") as envoi_equipe:
+            statut, message = self.api("post", "/api/messages", {"texte": "Transmission"}, self.alice)
+        self.assertEqual(statut, 201)
+        envoi_equipe.assert_called_once()
+        etablissement_id, donnees = envoi_equipe.call_args.args
+        self.assertEqual(etablissement_id, Compte.objects.get(id=alice_id).etablissement_id)
+        self.assertEqual(
+            (donnees["type"], donnees["url"]),
+            ("message_equipe", f"/{self.a}?onglet=equipe&section=transmissions&message={message['id']}"),
+        )
+        self.assertEqual(envoi_equipe.call_args.kwargs["sauf_compte_id"], alice_id)
+
+        with mock.patch.object(push, "envoyer_compte") as envoi_prive:
+            statut, message = self.api(
+                "post", f"/api/messages-prives/{self.bob_id}", {"texte": "Bonjour"}, self.alice
+            )
+        self.assertEqual(statut, 201)
+        envoi_prive.assert_called_once()
+        compte_id, donnees = envoi_prive.call_args.args
+        self.assertEqual(compte_id, self.bob_id)
+        self.assertEqual(
+            (donnees["type"], donnees["url"], donnees["garder_ouverte"]),
+            (
+                "message_prive",
+                f"/{self.a}?onglet=equipe&contact={alice_id}&message={message['id']}",
+                False,
+            ),
+        )
+
+        with mock.patch.object(push, "envoyer_compte") as envoi_urgence:
+            statut, urgence = self.api(
+                "post", f"/api/messages-prives/{self.bob_id}/urgence", jeton=self.alice
+            )
+        self.assertEqual(statut, 201)
+        envoi_urgence.assert_called_once()
+        compte_id, donnees = envoi_urgence.call_args.args
+        self.assertEqual(compte_id, self.bob_id)
+        self.assertEqual(
+            (donnees["type"], donnees["url"], donnees["garder_ouverte"]),
+            (
+                "urgence",
+                f"/{self.a}?onglet=equipe&contact={alice_id}&message={urgence['id']}",
+                True,
+            ),
+        )
+
+    def test_abonnement_push_mobile_isole_et_supprimable(self):
+        token = "fcm-" + "x" * 100
+        statut, resultat = self.api(
+            "post",
+            "/api/push/mobile",
+            {"token": token, "plateforme": "android"},
+            self.bob,
+        )
+        self.assertEqual(statut, 201, resultat)
+        abonnement = JetonPushMobile.objects.get()
+        self.assertEqual((abonnement.compte_id, abonnement.plateforme), (self.bob_id, "android"))
+
+        self.assertEqual(
+            self.api("post", "/api/push/mobile", {"token": token, "plateforme": "ios"}, self.bob)[0],
+            400,
+        )
+        self.assertEqual(
+            self.api("delete", "/api/push/mobile", {"token": token, "plateforme": "android"}, self.alice)[0],
+            204,
+        )
+        self.assertTrue(JetonPushMobile.objects.filter(pk=abonnement.pk).exists())
+        self.assertEqual(
+            self.api("delete", "/api/push/mobile", {"token": token, "plateforme": "android"}, self.bob)[0],
+            204,
+        )
+        self.assertFalse(JetonPushMobile.objects.exists())
+
+    def test_push_fcm_fonctionne_sans_vapid(self):
+        from unittest import mock
+
+        from appel import push, push_mobile
+
+        abonnement = {
+            "empreinte": "empreinte",
+            "jeton": "jeton-fcm",
+            "plateforme": "android",
+            "compte_id": self.bob_id,
+        }
+        with (
+            mock.patch.object(push, "disponible", return_value=False),
+            mock.patch.object(push_mobile, "disponible", return_value=True),
+            mock.patch(
+                "appel.push_mobile.services.jetons_push_mobile_etablissement",
+                return_value=[abonnement],
+            ),
+            mock.patch.object(push_mobile, "envoyer") as envoi,
+        ):
+            push.envoyer_etablissement(
+                Compte.objects.get(id=self.bob_id).etablissement_id,
+                {"type": "appel", "titre": "appel"},
+            )
+        envoi.assert_called_once_with(abonnement, {"type": "appel", "titre": "appel"})
 
 
 class TempsReelAjax(Base):

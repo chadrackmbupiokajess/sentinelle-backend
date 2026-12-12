@@ -79,8 +79,14 @@ ont priorité sur `.env`. Ne mettez pas les secrets dans `settings.py`.
 
 - `SENTINELLE_ORIGINES=https://votre-site.vercel.app` : une fois l'adresse Vercel connue.
 - Clés de notifications push : `python generer_cles_push.py`, puis copiez les 2 lignes dans `.env`.
-  Sur le compte gratuit, les connexions sortantes sont filtrées : si l'*Error log* montre « Échec push »,
-  il faut un compte payant.
+  Les notifications Web Push et FCM nécessitent aussi des connexions sortantes fonctionnelles.
+  Sur le compte gratuit PythonAnywhere, elles sont filtrées; si l'*Error log* montre « Échec push »
+  ou « Échec FCM », il faut un hébergement autorisant ces requêtes, par exemple un compte payant.
+- Application Android native : créez un projet Firebase, activez Firebase Cloud Messaging et
+  téléchargez la clé JSON du compte de service. Placez ce fichier hors du dépôt et renseignez
+  `SENTINELLE_FCM_CREDENTIALS` avec son chemin absolu dans l'environnement du serveur. N'ajoutez
+  jamais cette clé à Git. Le serveur doit pouvoir joindre FCM (`fcm.googleapis.com`).
+  Cette configuration FCM est distincte des clés VAPID déjà utilisées par la PWA.
 
 ---
 

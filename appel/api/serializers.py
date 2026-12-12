@@ -85,6 +85,11 @@ class SuppressionAbonnementPush(serializers.Serializer):
     endpoint = serializers.CharField(min_length=1, max_length=2048)
 
 
+class JetonPushMobile(serializers.Serializer):
+    token = serializers.CharField(min_length=30, max_length=4096, trim_whitespace=True)
+    plateforme = serializers.ChoiceField(choices=("android",))
+
+
 class NomEtablissement(serializers.Serializer):
     nom = serializers.CharField(min_length=2, max_length=80)
 

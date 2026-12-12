@@ -8,6 +8,7 @@ attendue par le frontend.
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import re
 import secrets
@@ -26,6 +27,7 @@ from .models import (
     Chambre,
     Compte,
     Etablissement,
+    JetonPushMobile,
     LogoEtablissement,
     Message,
     MessagePrive,
@@ -515,6 +517,34 @@ def abonnements_push_etablissement(etablissement_id: int) -> list[dict]:
 
 def supprimer_abonnement_push(compte_id: int, endpoint: str) -> None:
     AbonnementPush.objects.filter(compte_id=compte_id, endpoint=endpoint).delete()
+
+
+def enregistrer_jeton_push_mobile(compte: Compte, jeton: str, plateforme: str) -> None:
+    empreinte = hashlib.sha256(jeton.encode("utf-8")).hexdigest()
+    JetonPushMobile.objects.update_or_create(
+        empreinte=empreinte,
+        defaults={"jeton": jeton, "compte": compte, "plateforme": plateforme, "cree_le": maintenant()},
+    )
+
+
+def jetons_push_mobile_compte(compte_id: int) -> list[dict]:
+    return list(
+        JetonPushMobile.objects.filter(compte_id=compte_id).values("empreinte", "jeton", "plateforme", "compte_id")
+    )
+
+
+def jetons_push_mobile_etablissement(etablissement_id: int) -> list[dict]:
+    return list(
+        JetonPushMobile.objects.filter(
+            compte__etablissement_id=etablissement_id,
+            compte__statut="actif",
+        ).values("empreinte", "jeton", "plateforme", "compte_id")
+    )
+
+
+def supprimer_jeton_push_mobile(compte_id: int, jeton: str) -> None:
+    empreinte = hashlib.sha256(jeton.encode("utf-8")).hexdigest()
+    JetonPushMobile.objects.filter(compte_id=compte_id, empreinte=empreinte).delete()
 
 
 # ------------------------------------------------------------ administration

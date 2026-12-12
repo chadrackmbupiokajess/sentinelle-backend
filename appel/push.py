@@ -8,7 +8,7 @@ import threading
 
 from django.conf import settings
 
-from . import services
+from . import push_mobile, services
 
 logger = logging.getLogger("sentinelle")
 
@@ -45,6 +45,7 @@ def envoyer_abonnement(abonnement: dict, donnees: dict) -> tuple[bool, str]:
     from pywebpush import WebPushException, webpush
 
     try:
+        appel_ou_urgence = donnees.get("type") in ("appel", "urgence", "urgence_terminee", "appel_termine")
         webpush(
             subscription_info={
                 "endpoint": abonnement["endpoint"],
@@ -53,7 +54,8 @@ def envoyer_abonnement(abonnement: dict, donnees: dict) -> tuple[bool, str]:
             data=json.dumps(donnees, ensure_ascii=False),
             vapid_private_key=settings.SENTINELLE_VAPID_PRIVATE_KEY,
             vapid_claims={"sub": settings.SENTINELLE_VAPID_SUBJECT},
-            ttl=86400 if donnees.get("type") in ("urgence", "urgence_terminee", "appel_termine") else 600,
+            ttl=86400 if appel_ou_urgence else 600,
+            headers={"Urgency": "high" if appel_ou_urgence else "normal"},
             timeout=6,
         )
         return True, ""
@@ -96,24 +98,36 @@ def tester_compte(compte_id: int, vocabulaire: dict) -> dict:
 
 
 def envoyer_compte(compte_id: int, donnees: dict) -> None:
-    for abonnement in services.abonnements_push_compte(compte_id):
-        envoyer_abonnement({**abonnement, "compte_id": compte_id}, donnees)
+    if disponible():
+        for abonnement in services.abonnements_push_compte(compte_id):
+            envoyer_abonnement({**abonnement, "compte_id": compte_id}, donnees)
+    if push_mobile.disponible():
+        push_mobile.envoyer_compte(compte_id, donnees)
 
 
-def envoyer_etablissement(etablissement_id: int, donnees: dict) -> None:
+def envoyer_etablissement(etablissement_id: int, donnees: dict, sauf_compte_id: int | None = None) -> None:
     """Tout le personnel actif de l'établissement (téléphones abonnés).
     Envoi direct par défaut : PythonAnywhere désactive les fils d'exécution des applications web
     (un fil n'y démarrerait jamais, sans aucune erreur). Sur le VPS, SENTINELLE_PUSH_ARRIERE_PLAN=1
     envoie en arrière-plan pour que la borne n'attende pas."""
-    if not disponible():
-        return
-    abonnements = services.abonnements_push_etablissement(etablissement_id)
-    if not abonnements:
+    abonnements_web = services.abonnements_push_etablissement(etablissement_id) if disponible() else []
+    if sauf_compte_id is not None:
+        abonnements_web = [a for a in abonnements_web if a["compte_id"] != sauf_compte_id]
+    abonnements_mobile = (
+        services.jetons_push_mobile_etablissement(etablissement_id)
+        if push_mobile.disponible()
+        else []
+    )
+    if sauf_compte_id is not None:
+        abonnements_mobile = [a for a in abonnements_mobile if a["compte_id"] != sauf_compte_id]
+    if not abonnements_web and not abonnements_mobile:
         return
 
     def envoyer():
-        for abonnement in abonnements:
+        for abonnement in abonnements_web:
             envoyer_abonnement(abonnement, donnees)
+        for abonnement in abonnements_mobile:
+            push_mobile.envoyer(abonnement, donnees)
 
     if not getattr(settings, "SENTINELLE_PUSH_ARRIERE_PLAN", False):
         envoyer()
@@ -145,6 +159,7 @@ def donnees_appel(alerte: dict, slug: str, v: dict) -> dict:
         "corps": f"{v['beneficiaire']}{qui} appelle. Ouvrez Jessna pour accuser réception.",
         "url": f"/{slug}",
         "alerte_id": alerte["id"],
+        "garder_ouverte": True,
     }
 
 
@@ -153,13 +168,44 @@ def fin_appel(alerte_id: str) -> dict:
     return {"type": "appel_termine", "tag": f"appel-{alerte_id}"}
 
 
-def donnees_urgence(message_id: int, expediteur_nom: str, expediteur_role: str, v: dict) -> dict:
+def donnees_urgence(
+    message_id: int,
+    expediteur_nom: str,
+    expediteur_role: str,
+    expediteur_id: int,
+    slug: str,
+    v: dict,
+) -> dict:
     role = v["role_infirmier"] if expediteur_role == "infirmier" else v["role_medecin"]
     return {
         "type": "urgence",
         "tag": f"urgence-privee-{message_id}",
         "titre": f"🚨 Urgence — {expediteur_nom} ({role})",
         "corps": "Vous êtes demandé(e). Ouvrez Jessna puis appuyez sur « J'arrive ».",
-        "url": "/infirmier",
+        "url": f"/{slug}?onglet=equipe&contact={expediteur_id}&message={message_id}",
         "message_id": message_id,
+        "garder_ouverte": True,
+    }
+
+
+def donnees_message_prive(message: dict, slug: str) -> dict:
+    vocal = message.get("type") == "audio"
+    return {
+        "type": "message_prive",
+        "tag": f"message-prive-{message['id']}",
+        "titre": f"{'🎙️ Message vocal' if vocal else '💬 Message'} de {message['expediteur_nom']}",
+        "corps": "Ouvrez Jessna pour le consulter.",
+        "url": f"/{slug}?onglet=equipe&contact={message['expediteur_id']}&message={message['id']}",
+        "garder_ouverte": False,
+    }
+
+
+def donnees_message_equipe(message: dict, slug: str) -> dict:
+    return {
+        "type": "message_equipe",
+        "tag": f"message-equipe-{message['id']}",
+        "titre": f"💬 Transmission de {message['auteur']}",
+        "corps": "Ouvrez Jessna pour consulter le message de l'équipe.",
+        "url": f"/{slug}?onglet=equipe&section=transmissions&message={message['id']}",
+        "garder_ouverte": False,
     }

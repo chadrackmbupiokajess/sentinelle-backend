@@ -166,6 +166,14 @@ class AbonnementPush(models.Model):
     cree_le = models.DateTimeField(default=maintenant)
 
 
+class JetonPushMobile(models.Model):
+    empreinte = models.CharField(max_length=64, primary_key=True)
+    jeton = models.CharField(max_length=4096)
+    compte = models.ForeignKey(Compte, on_delete=models.CASCADE, related_name="jetons_push_mobile")
+    plateforme = models.CharField(max_length=10, default="android")
+    cree_le = models.DateTimeField(default=maintenant)
+
+
 # --------------------------------------------------------------------------
 # Chambres, séjours, appels
 # --------------------------------------------------------------------------

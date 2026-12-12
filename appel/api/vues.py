@@ -13,7 +13,7 @@ from django.http import HttpResponse
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.response import Response
 
-from .. import push, services, temps_reel
+from .. import push, push_mobile, services, temps_reel
 from ..outils import (
     ErreurMetier,
     ip,
@@ -207,6 +207,18 @@ def tester_push(requete):
     return Response(resultat)
 
 
+@api_view(["POST", "DELETE"])
+@permission_classes([EstSoignant])
+def abonnement_push_mobile(requete):
+    compte = requete.user
+    d = s.valider(s.JetonPushMobile, requete.data)
+    if requete.method == "DELETE":
+        services.supprimer_jeton_push_mobile(compte.id, d["token"])
+        return Response(status=204)
+    services.enregistrer_jeton_push_mobile(compte, d["token"], d["plateforme"])
+    return Response({"ok": True, "configure": push_mobile.disponible()}, status=201)
+
+
 # ==========================================================================
 # Soignants : appels
 # ==========================================================================
@@ -245,6 +257,11 @@ def messages(requete):
     d = s.valider(s.NouveauMessage, requete.data)
     message = services.ajouter_message(_etab(requete), requete.user.nom, d["texte"])
     temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
+    push.envoyer_etablissement(
+        requete.user.etablissement_id,
+        push.donnees_message_equipe(message, requete.user.etablissement.slug),
+        sauf_compte_id=requete.user.id,
+    )
     return Response(message, status=201)
 
 
@@ -258,6 +275,7 @@ def messages_prives(requete, autre_id: int):
     d = s.valider(s.NouveauMessage, requete.data)
     message = services.ajouter_message_prive(compte.id, autre_id, d["texte"])
     temps_reel.a_un_compte(compte.etablissement_id, autre_id, {"type": "message_prive", "message": message})
+    push.envoyer_compte(autre_id, push.donnees_message_prive(message, compte.etablissement.slug))
     return Response(message, status=201)
 
 
@@ -285,7 +303,17 @@ def urgence_privee(requete, destinataire_id: int):
     temps_reel.a_un_compte(etab_id, destinataire_id, {"type": "message_prive", "message": message, "urgence": True})
     urgence = next(u for u in services.urgences_actives(destinataire_id) if u["message_id"] == message["id"])
     temps_reel.a_un_compte(etab_id, destinataire_id, {"type": "urgence_debut", "urgence": urgence})
-    push.envoyer_compte(destinataire_id, push.donnees_urgence(message["id"], compte.nom, compte.role, compte.etablissement.vocabulaire))
+    push.envoyer_compte(
+        destinataire_id,
+        push.donnees_urgence(
+            message["id"],
+            compte.nom,
+            compte.role,
+            compte.id,
+            compte.etablissement.slug,
+            compte.etablissement.vocabulaire,
+        ),
+    )
     return Response(message, status=201)
 
 
@@ -313,6 +341,7 @@ def vocal_prive(requete, destinataire_id: int):
         audio.extend(bloc)
     message = services.ajouter_vocal_prive(compte.id, destinataire_id, bytes(audio), audio_type)
     temps_reel.a_un_compte(compte.etablissement_id, destinataire_id, {"type": "message_prive", "message": message})
+    push.envoyer_compte(destinataire_id, push.donnees_message_prive(message, compte.etablissement.slug))
     return Response(message, status=201)
 
 
