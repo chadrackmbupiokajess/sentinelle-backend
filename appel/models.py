@@ -33,6 +33,8 @@ class Etablissement(models.Model):
     type = models.ForeignKey(TypeEtablissement, on_delete=models.PROTECT, related_name="etablissements")
     # Adresse propre : localhost:3000/jessna-hopital
     slug = models.SlugField(max_length=60, unique=True)
+    # Code permanent communiqué au personnel pour associer l’application mobile à cet établissement.
+    code_acces = models.CharField(max_length=8, unique=True)
     # Code donné par le propriétaire pour créer le premier compte (administrateur) :
     # utilisable une seule fois, expire au bout de 7 jours.
     code_activation = models.CharField(max_length=12, unique=True, null=True, blank=True)

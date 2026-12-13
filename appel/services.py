@@ -205,6 +205,38 @@ def _code_activation_libre() -> str:
             return code
 
 
+def _code_acces_libre() -> str:
+    while True:
+        code = nouveau_code(8)
+        if not Etablissement.objects.filter(code_acces=code).exists():
+            return code
+
+
+def _afficher_code_acces(code: str) -> str:
+    return f"{code[:4]}-{code[4:]}" if len(code) == 8 else code
+
+
+def code_acces_etablissement(etab: Etablissement, renouveler: bool = False) -> str:
+    if renouveler or not etab.code_acces:
+        etab.code_acces = _code_acces_libre()
+        etab.save(update_fields=["code_acces"])
+    return _afficher_code_acces(etab.code_acces)
+
+
+def etablissement_par_code_acces(code: str) -> Etablissement:
+    code_normalise = re.sub(r"[-\s]", "", (code or "")).upper()
+    etab = (
+        Etablissement.objects.select_related("type")
+        .filter(code_acces=code_normalise, actif=True)
+        .first()
+        if len(code_normalise) == 8
+        else None
+    )
+    if not etab:
+        raise ErreurMetier("Code d’établissement invalide.", 404)
+    return etab
+
+
 def _type(type_id: int | None) -> TypeEtablissement:
     t = TypeEtablissement.objects.filter(id=type_id).first() if type_id else None
     t = t or TypeEtablissement.objects.filter(nom="Hôpital").first() or TypeEtablissement.objects.first()
@@ -223,6 +255,7 @@ def creer_etablissement(nom: str, type_id: int | None = None) -> Etablissement:
         nom=nom[:80],
         type=_type(type_id),
         slug=_adresse_libre(nom),
+        code_acces=_code_acces_libre(),
         code_activation=_code_activation_libre(),
         code_activation_expire=t + DUREE_ACTIVATION,
     )

@@ -23,6 +23,10 @@ class CodeActivation(serializers.Serializer):
     code = serializers.CharField(min_length=1, max_length=20)
 
 
+class CodeAccesEtablissement(serializers.Serializer):
+    code = serializers.CharField(min_length=1, max_length=20, trim_whitespace=True)
+
+
 class Activation(serializers.Serializer):
     code = serializers.CharField(min_length=1, max_length=20)
     identifiant = serializers.CharField(min_length=3, max_length=30)

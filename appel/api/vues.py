@@ -67,6 +67,20 @@ def etablissement_public(requete, adresse: str):
     return Response({**services.etablissement_public(etab), "active": bool(etab.active_le)})
 
 
+@api_view(["POST"])
+def verifier_code_acces_etablissement(requete):
+    adresse = ip(requete)
+    if lim_etablissement_faux_ip.depasse(adresse):
+        raise ErreurMetier("Trop de codes incorrects. Réessayez plus tard.", 429)
+    d = s.valider(s.CodeAccesEtablissement, requete.data)
+    try:
+        etab = services.etablissement_par_code_acces(d["code"])
+    except ErreurMetier:
+        lim_etablissement_faux_ip.compter(adresse)
+        raise
+    return Response(services.etablissement_public(etab))
+
+
 def image_logo(quelle: str):
     """Vue Django simple (pas DRF) : renvoie l'image telle quelle, gardée en cache par les navigateurs."""
 
@@ -429,6 +443,15 @@ def admin_etablissement(requete):
         return Response(services.etablissement_public(etab))
     d = s.valider(s.NomEtablissement, requete.data)
     return Response(services.renommer_etablissement(etab, d["nom"]))
+
+
+@api_view(["GET", "POST"])
+@permission_classes([EstAdministrateur])
+def admin_code_acces_etablissement(requete):
+    """Code partageable pour associer les applications mobiles à l'établissement."""
+    etab = _etab(requete)
+    code = services.code_acces_etablissement(etab, renouveler=requete.method == "POST")
+    return Response({"code": code, "nom": etab.nom})
 
 
 @api_view(["PUT", "DELETE"])

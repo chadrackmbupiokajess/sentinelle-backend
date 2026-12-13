@@ -7,6 +7,7 @@ urlpatterns = [
     path("sante", v.sante),
     path("config", v.config),
     # Établissements : page publique et activation (code à usage unique)
+    path("etablissements/code/verifier", v.verifier_code_acces_etablissement),
     path("etablissements/<str:adresse>", v.etablissement_public),
     path("etablissements/<str:adresse>/logo", v.image_logo("logo")),
     path("etablissements/<str:adresse>/icone", v.image_logo("icone")),
@@ -41,6 +42,7 @@ urlpatterns = [
     path("chambres/<str:chambre_id>/lits/<int:lit>/sortie", v.sortie),
     # Administration
     path("admin/etablissement", v.admin_etablissement),
+    path("admin/etablissement/code-acces", v.admin_code_acces_etablissement),
     path("admin/etablissement/logo", v.admin_logo),
     path("admin/comptes", v.admin_comptes),
     path("admin/comptes/<int:compte_id>/statut", v.admin_statut),
