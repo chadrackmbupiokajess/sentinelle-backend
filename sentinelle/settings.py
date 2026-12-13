@@ -127,8 +127,10 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "static"
 
-# Messages vocaux : jusqu'à 5 Mo par envoi.
-DATA_UPLOAD_MAX_MEMORY_SIZE = 6 * 1024 * 1024
+# Les vocaux sont stockés séparément de la base, sur le volume persistant.
+MEDIA_ROOT = Path(env("SENTINELLE_AUDIO_ROOT", str(CHEMIN_BD.parent / "vocaux")))
+MEDIA_URL = "/media/"
+DATA_UPLOAD_MAX_MEMORY_SIZE = None
 
 # --------------------------------------------------------------------------
 # API (Django REST Framework)

@@ -263,7 +263,7 @@ class MessagePrive(models.Model):
     cree_le = models.DateTimeField(default=maintenant)
     lu_le = models.DateTimeField(null=True)
     type = models.CharField(max_length=14, choices=TYPES, default="texte")
-    audio = models.BinaryField(null=True)
+    audio = models.FileField(upload_to="vocaux/%Y/%m/", null=True, blank=True)
     audio_type = models.CharField(max_length=40, null=True)
 
     class Meta:

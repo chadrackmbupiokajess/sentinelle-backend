@@ -1109,7 +1109,7 @@ def ajouter_appel_manque(expediteur_id: int, destinataire_id: int) -> dict:
     return _ajouter_message_prive(expediteur_id, destinataire_id, "Appel manqué", "appel_manque")
 
 
-def ajouter_vocal_prive(expediteur_id: int, destinataire_id: int, audio: bytes, audio_type: str) -> dict:
+def ajouter_vocal_prive(expediteur_id: int, destinataire_id: int, audio, audio_type: str) -> dict:
     if not audio:
         raise ErreurMetier("L'enregistrement vocal est vide.")
     m = MessagePrive.objects.create(
@@ -1126,6 +1126,17 @@ def vocal_prive(message_id: int, compte_id: int, autre_id: int) -> MessagePrive 
         id=message_id,
         type="audio",
     ).first()
+
+
+def supprimer_vocal_apres_ecoute(message_id: int, destinataire_id: int, expediteur_id: int) -> bool:
+    message = MessagePrive.objects.filter(
+        id=message_id, expediteur_id=expediteur_id, destinataire_id=destinataire_id, type="audio"
+    ).first()
+    if not message:
+        raise ErreurMetier("Ce vocal ne vous est pas destiné.", 403)
+    if message.audio:
+        message.audio.delete(save=True)
+    return True
 
 
 def marquer_messages_prives_lus(lecteur_id: int, expediteur_id: int) -> dict:

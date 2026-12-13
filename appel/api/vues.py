@@ -28,7 +28,6 @@ from ..outils import (
 from . import serializers as s
 from .authentification import EstAdministrateur, EstSoignant, jeton_de
 
-TAILLE_MAX_VOCAL = 5 * 1024 * 1024
 TYPES_AUDIO_AUTORISES = {"audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav"}
 
 def message_statut(statut: str, v: dict) -> str:
@@ -340,20 +339,26 @@ def vocal_prive(requete, destinataire_id: int):
     audio_type = requete.META.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower()
     if audio_type not in TYPES_AUDIO_AUTORISES:
         raise ErreurMetier("Format audio non pris en charge par ce navigateur.", 415)
-    longueur = requete.META.get("CONTENT_LENGTH")
-    if longueur:
-        try:
-            if int(longueur) > TAILLE_MAX_VOCAL:
-                raise ErreurMetier("Le vocal dépasse la taille maximale de 5 Mo.", 413)
-        except ValueError:
-            raise ErreurMetier("Taille de vocal invalide.", 400)
-    audio = bytearray()
-    flux = requete._request
-    while bloc := flux.read(64 * 1024):
-        if len(audio) + len(bloc) > TAILLE_MAX_VOCAL:
-            raise ErreurMetier("Le vocal dépasse la taille maximale de 5 Mo.", 413)
-        audio.extend(bloc)
-    message = services.ajouter_vocal_prive(compte.id, destinataire_id, bytes(audio), audio_type)
+    import tempfile
+    from django.core.files import File
+
+    with tempfile.TemporaryFile(mode="w+b") as flux:
+        corps = requete._request
+        while bloc := corps.read(256 * 1024):
+            flux.write(bloc)
+        if flux.tell() == 0:
+            raise ErreurMetier("L'enregistrement vocal est vide.")
+        flux.seek(0)
+        extension = {
+            "audio/webm": "webm",
+            "audio/ogg": "ogg",
+            "audio/mp4": "m4a",
+            "audio/mpeg": "mp3",
+            "audio/wav": "wav",
+        }[audio_type]
+        message = services.ajouter_vocal_prive(
+            compte.id, destinataire_id, File(flux, name=f"vocal.{extension}"), audio_type
+        )
     temps_reel.a_un_compte(compte.etablissement_id, destinataire_id, {"type": "message_prive", "message": message})
     push.envoyer_compte(destinataire_id, push.donnees_message_prive(message, compte.etablissement.slug))
     return Response(message, status=201)
@@ -386,9 +391,22 @@ def lire_vocal(requete, autre_id: int, message_id: int):
     vocal = services.vocal_prive(message_id, compte.id, autre_id)
     if not vocal or not vocal.audio:
         raise ErreurMetier("Message vocal introuvable.", 404)
-    reponse = HttpResponse(bytes(vocal.audio), content_type=vocal.audio_type)
+    from django.http import FileResponse
+    try:
+        fichier = vocal.audio.open("rb")
+    except (FileNotFoundError, ValueError):
+        raise ErreurMetier("Message vocal introuvable.", 404)
+    reponse = FileResponse(fichier, content_type=vocal.audio_type)
     reponse["Content-Disposition"] = "inline"
     return reponse
+
+
+@api_view(["POST"])
+@permission_classes([EstSoignant])
+def confirmer_ecoute_vocal(requete, autre_id: int, message_id: int):
+    services.partenaire_medical(requete.user, autre_id)
+    services.supprimer_vocal_apres_ecoute(message_id, requete.user.id, autre_id)
+    return Response({"ok": True})
 
 
 # ==========================================================================

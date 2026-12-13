@@ -35,6 +35,7 @@ urlpatterns = [
     path("messages-prives/<int:destinataire_id>/vocaux", v.vocal_prive),
     path("messages-prives/<int:message_id>/jarrive", v.jarrive),
     path("messages-prives/<int:autre_id>/vocaux/<int:message_id>", v.lire_vocal),
+    path("messages-prives/<int:autre_id>/vocaux/<int:message_id>/ecoute", v.confirmer_ecoute_vocal),
     # Patients et lits
     path("chambres/<str:chambre_id>/lits/<int:lit>/admission", v.admission),
     path("chambres/<str:chambre_id>/lits/<int:lit>/code", v.changer_code_sejour),
