@@ -250,7 +250,11 @@ class Message(models.Model):
 
     etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="messages")
     auteur = models.CharField(max_length=60)
-    texte = models.CharField(max_length=500)
+    auteur_compte = models.ForeignKey(Compte, on_delete=models.SET_NULL, null=True, blank=True, related_name="messages_equipe")
+    texte = models.CharField(max_length=500, blank=True, default="")
+    type = models.CharField(max_length=14, default="texte")
+    audio = models.FileField(upload_to="vocaux_equipe/%Y/%m/", null=True, blank=True)
+    audio_type = models.CharField(max_length=40, null=True)
     cree_le = models.DateTimeField(default=maintenant)
 
 

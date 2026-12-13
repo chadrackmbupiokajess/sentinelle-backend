@@ -153,7 +153,8 @@ def alerte_dict(a: Alerte | None) -> dict | None:
 
 
 def message_dict(m: Message) -> dict:
-    return {"id": m.id, "auteur": m.auteur, "texte": m.texte, "cree_le": iso(m.cree_le)}
+    return {"id": m.id, "auteur": m.auteur, "auteur_id": m.auteur_compte_id, "texte": m.texte,
+            "cree_le": iso(m.cree_le), "type": m.type, "audio_type": m.audio_type}
 
 
 def message_prive_dict(m: MessagePrive) -> dict:
@@ -1053,8 +1054,16 @@ def messages(etab: Etablissement, limite: int = 80) -> list[dict]:
     return [message_dict(m) for m in reversed(list(lignes))]
 
 
-def ajouter_message(etab: Etablissement, auteur: str, texte: str) -> dict:
-    m = Message.objects.create(etablissement=etab, auteur=auteur[:60], texte=_verifier_texte(texte))
+def ajouter_message(etab: Etablissement, auteur: str, texte: str, auteur_id: int | None = None) -> dict:
+    m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id, texte=_verifier_texte(texte))
+    return message_dict(m)
+
+
+def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio, audio_type: str) -> dict:
+    if not audio:
+        raise ErreurMetier("L'enregistrement vocal est vide.")
+    m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id,
+                               texte="", type="audio", audio=audio, audio_type=audio_type)
     return message_dict(m)
 
 

@@ -29,6 +29,8 @@ urlpatterns = [
     path("alertes/<str:alerte_id>/terminer", v.terminer),
     # Messagerie
     path("messages", v.messages),
+    path("messages/vocaux", v.vocal_equipe),
+    path("messages/<int:message_id>/vocal", v.lire_vocal_equipe),
     path("messages-prives/<int:autre_id>", v.messages_prives),
     path("messages-prives/<int:autre_id>/lu", v.marquer_messages_prives_lus),
     path("messages-prives/<int:destinataire_id>/urgence", v.urgence_privee),

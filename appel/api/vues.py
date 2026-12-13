@@ -268,7 +268,7 @@ def messages(requete):
     if requete.method == "GET":
         return Response(services.messages(_etab(requete)))
     d = s.valider(s.NouveauMessage, requete.data)
-    message = services.ajouter_message(_etab(requete), requete.user.nom, d["texte"])
+    message = services.ajouter_message(_etab(requete), requete.user.nom, d["texte"], requete.user.id)
     temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
     push.envoyer_etablissement(
         requete.user.etablissement_id,
@@ -276,6 +276,47 @@ def messages(requete):
         sauf_compte_id=requete.user.id,
     )
     return Response(message, status=201)
+
+
+@api_view(["POST"])
+@parser_classes([])
+@permission_classes([EstSoignant])
+def vocal_equipe(requete):
+    audio_type = requete.META.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower()
+    if audio_type not in TYPES_AUDIO_AUTORISES:
+        raise ErreurMetier("Format audio non pris en charge.", 415)
+    import tempfile
+    from django.core.files import File
+    extensions = {"audio/webm": "webm", "audio/ogg": "ogg", "audio/mp4": "m4a", "audio/mpeg": "mp3", "audio/wav": "wav"}
+    with tempfile.TemporaryFile(mode="w+b") as flux:
+        corps = requete._request
+        while bloc := corps.read(256 * 1024):
+            flux.write(bloc)
+        if flux.tell() == 0:
+            raise ErreurMetier("L'enregistrement vocal est vide.")
+        flux.seek(0)
+        message = services.ajouter_vocal_equipe(_etab(requete), requete.user.nom, requete.user.id,
+                                                 File(flux, name=f"vocal.{extensions[audio_type]}"), audio_type)
+    temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
+    push.envoyer_etablissement(requete.user.etablissement_id,
+        push.donnees_message_equipe(message, requete.user.etablissement.slug), sauf_compte_id=requete.user.id)
+    return Response(message, status=201)
+
+
+@api_view(["GET"])
+@permission_classes([EstSoignant])
+def lire_vocal_equipe(requete, message_id: int):
+    vocal = services.Message.objects.filter(id=message_id, etablissement=_etab(requete), type="audio").first()
+    if not vocal or not vocal.audio:
+        raise ErreurMetier("Message vocal introuvable.", 404)
+    from django.http import FileResponse
+    try:
+        fichier = vocal.audio.open("rb")
+    except (FileNotFoundError, ValueError):
+        raise ErreurMetier("Message vocal introuvable.", 404)
+    reponse = FileResponse(fichier, content_type=vocal.audio_type or "audio/mp4")
+    reponse["Content-Disposition"] = "inline"
+    return reponse
 
 
 @api_view(["GET", "POST"])

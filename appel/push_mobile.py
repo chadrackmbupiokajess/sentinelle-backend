@@ -57,6 +57,14 @@ def _notification(donnees: dict) -> tuple[str, str] | None:
     return None
 
 
+def _son_notification(type_notification: str) -> tuple[str, str]:
+    if type_notification == "appel":
+        return "jessna-appels-v2", "jessna_appel"
+    if type_notification == "urgence":
+        return "jessna-urgences-v2", "jessna_urgent"
+    return "jessna-messages-v2", "jessna_message"
+
+
 def envoyer(abonnement: dict, donnees: dict) -> tuple[bool, str]:
     notification = _notification(donnees)
     if not notification:
@@ -68,6 +76,7 @@ def envoyer(abonnement: dict, donnees: dict) -> tuple[bool, str]:
 
     type_notification = donnees.get("type")
     urgent = type_notification in ("appel", "urgence")
+    channel_id, son = _son_notification(type_notification)
     payload = {
         cle: str(donnees[cle])
         for cle in ("type", "url", "tag", "alerte_id", "message_id")
@@ -82,8 +91,8 @@ def envoyer(abonnement: dict, donnees: dict) -> tuple[bool, str]:
                 priority="high" if urgent else "normal",
                 ttl=timedelta(hours=24 if urgent else 1),
                 notification=messaging.AndroidNotification(
-                    channel_id="jessna-alertes",
-                    sound="default",
+                    channel_id=channel_id,
+                    sound=son,
                     priority="high" if urgent else "default",
                     tag=str(donnees.get("tag", "")) or None,
                 ),
