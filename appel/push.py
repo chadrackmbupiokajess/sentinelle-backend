@@ -209,3 +209,38 @@ def donnees_message_equipe(message: dict, slug: str) -> dict:
         "url": f"/{slug}?onglet=equipe&section=transmissions&message={message['id']}",
         "garder_ouverte": False,
     }
+
+
+def relancer_notifications_appels() -> None:
+    """Rappel des appels et urgences encore actifs, réservé aux téléphones mobiles.
+
+    Chaque rappel renvoie la notification FCM : le téléphone sonne à nouveau, comme une
+    sonnerie qui continue tant que l'appel n'est pas pris en charge ou que l'urgence
+    n'est pas clôturée par « J'arrive ». Appelé périodiquement par temps_reel (aucune
+    tâche de fond : PythonAnywhere n'en garde pas)."""
+    if not push_mobile.disponible():
+        return
+    from .models import Alerte, Urgence
+
+    for a in Alerte.objects.filter(statut="en_attente").select_related(
+        "chambre__etablissement", "sejour"
+    ):
+        etab = a.chambre.etablissement
+        push_mobile.envoyer_etablissement(
+            etab.id, donnees_appel(services.alerte_dict(a), etab.slug, etab.vocabulaire)
+        )
+    for u in Urgence.objects.filter(actif=True).select_related(
+        "message__expediteur", "destinataire__etablissement"
+    ):
+        etab = u.destinataire.etablissement
+        push_mobile.envoyer_compte(
+            u.destinataire_id,
+            donnees_urgence(
+                u.message_id,
+                u.message.expediteur.nom,
+                u.message.expediteur.role,
+                u.message.expediteur_id,
+                etab.slug,
+                etab.vocabulaire,
+            ),
+        )

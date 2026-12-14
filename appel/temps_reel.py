@@ -222,6 +222,8 @@ def fermer_bornes(etab_id: int, numero: str) -> None:
 # Sorties automatiques (date de sortie prévue atteinte)
 # ==========================================================================
 _derniere_verification = 0.0
+_derniere_relance_notifications = 0.0
+INTERVALLE_RELANCE_NOTIFICATIONS_S = 15.0
 
 
 def verifier_sorties_automatiques() -> None:
@@ -238,11 +240,29 @@ def verifier_sorties_si_necessaire() -> None:
     Aucune tâche de fond n'est donc nécessaire (PythonAnywhere n'en garde pas)."""
     global _derniere_verification
     t = time.monotonic()
-    if t - _derniere_verification < 30:
+    if t - _derniere_verification >= 30:
+        _derniere_verification = t
+        try:
+            verifier_sorties_automatiques()
+        except Exception:  # ne jamais faire échouer la requête pour autant
+            logger.exception("Sorties automatiques")
+    relancer_notifications_si_necessaire(t)
+
+
+def relancer_notifications_si_necessaire(t: float) -> None:
+    """Rappel des appels/urgences encore actifs, au plus une fois toutes les 15 s.
+
+    Tant qu'un appel est en attente ou qu'une urgence est active, chaque rappel renvoie
+    la notification FCM : les téléphones sonnent à nouveau, même application fermée,
+    jusqu'à la prise en charge ou au « J'arrive »."""
+    global _derniere_relance_notifications
+    if t - _derniere_relance_notifications < INTERVALLE_RELANCE_NOTIFICATIONS_S:
         return
-    _derniere_verification = t
+    _derniere_relance_notifications = t
     try:
-        verifier_sorties_automatiques()
+        from . import push  # import local : évite tout cycle d'import
+
+        push.relancer_notifications_appels()
     except Exception:  # ne jamais faire échouer la requête pour autant
-        logger.exception("Sorties automatiques")
+        logger.exception("Rappel des notifications d'appel")
 
