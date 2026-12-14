@@ -471,7 +471,7 @@ class TempsReelAjax(Base):
         r = self.api("get", chemin, jeton=jeton)[1]
         return [e["type"] for e in r["evenements"]], r
 
-    def test_compte_reste_en_ligne_jusqua_deconnexion(self):
+    def test_compte_hors_ligne_apres_expiration_du_heartbeat(self):
         from . import plateforme, temps_reel
 
         compte = Compte.objects.get(id=self.bob_id)
@@ -479,7 +479,7 @@ class TempsReelAjax(Base):
             compte=compte,
             defaults={"vu_le": (maintenant() - timedelta(days=1)).timestamp()},
         )
-        self.assertIn(self.bob_id, temps_reel.comptes_en_ligne(compte.etablissement_id))
+        self.assertNotIn(self.bob_id, temps_reel.comptes_en_ligne(compte.etablissement_id))
         lignes = plateforme.lister_etablissements()["etablissements"]
         ligne = next(e for e in lignes if e["id"] == compte.etablissement_id)
         self.assertEqual(ligne["en_ligne"], 2)

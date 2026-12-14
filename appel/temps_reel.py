@@ -125,12 +125,16 @@ def expirer_bientot(compte_id: int) -> None:
 
 
 def comptes_en_ligne(etab_id: int) -> dict[int, dict]:
-    """Un compte reste en ligne tant qu'une session valide existe, même si le mobile dort."""
+    """Un compte est en ligne si sa session est valide et son heartbeat est récent."""
+    presence_recente = Presence.objects.filter(
+        vu_le__gte=time.time() - settings.SENTINELLE_PRESENCE_S
+    ).values("compte_id")
     lignes = Compte.objects.filter(
         etablissement_id=etab_id,
         etablissement__actif=True,
         statut="actif",
         sessions__expire_le__gt=maintenant(),
+        id__in=presence_recente,
     ).values("id", "nom", "role").distinct()
     return {c["id"]: c for c in lignes}
 

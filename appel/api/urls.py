@@ -72,5 +72,6 @@ urlpatterns = [
     path("plateforme/types/<int:type_id>", p.type_etablissement),
     # Temps réel AJAX
     path("temps-reel/soignant", v.sondage_soignant),
+    path("temps-reel/presence", v.presence_mobile),
     path("temps-reel/borne/<str:jeton>", v.sondage_borne),
 ]

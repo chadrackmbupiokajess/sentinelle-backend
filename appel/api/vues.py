@@ -747,6 +747,20 @@ def sondage_soignant(requete):
 
 
 @api_view(["GET"])
+def presence_mobile(requete):
+    """Heartbeat léger pour maintenir la présence mobile en arrière-plan."""
+    compte = requete.user
+    if not getattr(compte, "etablissement_id", None):
+        compte = services.compte_par_jeton(jeton_de(requete))
+    if not compte:
+        raise ErreurMetier("Session expirée. Reconnectez-vous.", 401)
+    temps_reel.verifier_sorties_si_necessaire()
+    if temps_reel.marquer_present(compte):
+        temps_reel.publier(compte.etablissement_id)
+    return Response(status=204)
+
+
+@api_view(["GET"])
 def sondage_borne(requete, jeton: str):
     chambre = _borne(jeton, requete)  # 404 si le code de chambre n'est plus valide
     temps_reel.verifier_sorties_si_necessaire()
