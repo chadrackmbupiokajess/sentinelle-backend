@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import threading
+from django.utils import timezone
 
 from django.conf import settings
 
@@ -226,8 +227,13 @@ def relancer_notifications_appels() -> None:
         "chambre__etablissement", "sejour"
     ):
         etab = a.chambre.etablissement
+        donnees = donnees_appel(services.alerte_dict(a), etab.slug, etab.vocabulaire)
+        if (timezone.now() - a.cree_le).total_seconds() >= 60:
+            donnees["type"] = "urgence"
+            donnees["titre"] = f"Urgence — {donnees['titre']}"
+            donnees["corps"] = "Appel toujours sans réponse. Une intervention immédiate est nécessaire."
         push_mobile.envoyer_etablissement(
-            etab.id, donnees_appel(services.alerte_dict(a), etab.slug, etab.vocabulaire)
+            etab.id, donnees
         )
     for u in Urgence.objects.filter(actif=True).select_related(
         "message__expediteur", "destinataire__etablissement"

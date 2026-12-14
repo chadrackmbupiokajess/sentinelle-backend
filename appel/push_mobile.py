@@ -48,6 +48,8 @@ def _notification(donnees: dict) -> tuple[str, str] | None:
         return "Nouvel appel", "Une personne demande de l’aide. Ouvrez Jessna pour les détails."
     if type_notification == "urgence":
         return "Urgence Jessna", "Un membre de l’équipe demande votre aide."
+    if type_notification in ("appel_termine", "urgence_terminee"):
+        return None
     if type_notification == "message_prive":
         return "Nouveau message privé", "Ouvrez Jessna pour consulter votre message."
     if type_notification == "message_equipe":
@@ -67,32 +69,39 @@ def _son_notification(type_notification: str) -> tuple[str, str]:
 
 def envoyer(abonnement: dict, donnees: dict) -> tuple[bool, str]:
     notification = _notification(donnees)
-    if not notification:
+    type_notification = donnees.get("type")
+    evenement_alarme = type_notification in ("appel", "urgence", "appel_termine", "urgence_terminee")
+    if not notification and not evenement_alarme:
         return False, "Ce type d’événement ne produit pas de notification mobile."
     if not disponible():
         return False, "Le compte de service Firebase n’est pas configuré."
 
     from firebase_admin import messaging
 
-    type_notification = donnees.get("type")
-    urgent = type_notification in ("appel", "urgence")
+    urgent = type_notification in ("appel", "urgence", "appel_termine", "urgence_terminee")
     channel_id, son = _son_notification(type_notification)
     payload = {
         cle: str(donnees[cle])
         for cle in ("type", "url", "tag", "alerte_id", "message_id")
         if cle in donnees
     }
+    if evenement_alarme:
+        payload.update({
+            "title": str(donnees.get("titre", "Appel en cours")),
+            "body": str(donnees.get("corps", "Une demande nécessite votre attention.")),
+        })
     try:
         message = messaging.Message(
             token=abonnement["jeton"],
-            notification=messaging.Notification(title=notification[0], body=notification[1]),
+            # Les alertes passent en data-only : le service Android démarre une
+            # sonnerie continue. Les messages gardent l'affichage FCM standard.
+            notification=None if evenement_alarme else messaging.Notification(title=notification[0], body=notification[1]),
             data=payload,
             android=messaging.AndroidConfig(
                 priority="high" if urgent else "normal",
-                ttl=timedelta(hours=24 if urgent else 1),
-                notification=messaging.AndroidNotification(
-                    channel_id=channel_id,
-                    sound=son,
+                ttl=timedelta(seconds=30) if evenement_alarme else timedelta(hours=1),
+                notification=None if evenement_alarme else messaging.AndroidNotification(
+                    channel_id=channel_id, sound=son,
                     priority="high" if urgent else "default",
                     tag=str(donnees.get("tag", "")) or None,
                 ),

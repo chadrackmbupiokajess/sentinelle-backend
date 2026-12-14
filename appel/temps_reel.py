@@ -227,7 +227,7 @@ def fermer_bornes(etab_id: int, numero: str) -> None:
 # ==========================================================================
 _derniere_verification = 0.0
 _derniere_relance_notifications = 0.0
-INTERVALLE_RELANCE_NOTIFICATIONS_S = 15.0
+INTERVALLE_RELANCE_NOTIFICATIONS_S = 30.0
 
 
 def verifier_sorties_automatiques() -> None:
@@ -254,7 +254,7 @@ def verifier_sorties_si_necessaire() -> None:
 
 
 def relancer_notifications_si_necessaire(t: float) -> None:
-    """Rappel des appels/urgences encore actifs, au plus une fois toutes les 15 s.
+    """Rappel des appels/urgences encore actifs, au plus une fois toutes les 30 s.
 
     Tant qu'un appel est en attente ou qu'une urgence est active, chaque rappel renvoie
     la notification FCM : les téléphones sonnent à nouveau, même application fermée,

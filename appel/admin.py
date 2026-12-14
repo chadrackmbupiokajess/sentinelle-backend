@@ -3,7 +3,7 @@
 from django.contrib import admin
 from django.db.models import Count
 
-from .models import Chambre, Compte, Etablissement, TypeEtablissement
+from .models import Chambre, Compte, Etablissement, MessagePrive, TypeEtablissement
 
 
 @admin.register(TypeEtablissement)
@@ -50,3 +50,21 @@ class CompteAdmin(admin.ModelAdmin):
     search_fields = ("nom", "identifiant")
     fields = ("etablissement", "identifiant", "nom", "role", "statut", "doit_changer", "is_staff", "is_superuser", "cree_le")
     readonly_fields = ("cree_le",)
+
+
+@admin.register(MessagePrive)
+class MessagePriveAdmin(admin.ModelAdmin):
+    list_display = ("id", "cree_le", "expediteur", "destinataire", "type", "lu_le", "etat_vocal")
+    list_filter = ("type", "cree_le")
+    search_fields = ("expediteur__nom", "destinataire__nom", "texte")
+    fields = ("expediteur", "destinataire", "type", "texte", "cree_le", "lu_le", "audio", "audio_type", "etat_vocal")
+    readonly_fields = ("expediteur", "destinataire", "type", "texte", "cree_le", "lu_le", "audio", "audio_type", "etat_vocal")
+
+    @admin.display(description="Fichier vocal sur le serveur")
+    def etat_vocal(self, message):
+        if message.type != "audio":
+            return "—"
+        return "Présent" if message.audio and message.audio.name else "Supprimé après écoute"
+
+    def has_add_permission(self, requete):
+        return False
