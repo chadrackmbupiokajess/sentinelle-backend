@@ -57,14 +57,30 @@ class MessagePriveAdmin(admin.ModelAdmin):
     list_display = ("id", "cree_le", "expediteur", "destinataire", "type", "lu_le", "etat_vocal")
     list_filter = ("type", "cree_le")
     search_fields = ("expediteur__nom", "destinataire__nom", "texte")
-    fields = ("expediteur", "destinataire", "type", "texte", "cree_le", "lu_le", "audio", "audio_type", "etat_vocal")
-    readonly_fields = ("expediteur", "destinataire", "type", "texte", "cree_le", "lu_le", "audio", "audio_type", "etat_vocal")
+    fields = (
+        "expediteur", "destinataire", "type", "texte", "cree_le", "lu_le",
+        "nom_fichier_vocal", "audio_type", "etat_vocal",
+    )
+    readonly_fields = fields
+
+    @admin.display(description="Fichier vocal (stockage privé)")
+    def nom_fichier_vocal(self, message):
+        if message.type != "audio":
+            return "—"
+        if not message.audio or not message.audio.name:
+            return "Aucun fichier"
+        return message.audio.name
 
     @admin.display(description="Fichier vocal sur le serveur")
     def etat_vocal(self, message):
         if message.type != "audio":
             return "—"
-        return "Présent" if message.audio and message.audio.name else "Supprimé après écoute"
+        if not message.audio or not message.audio.name:
+            return "Supprimé après écoute"
+        try:
+            return "Présent dans le stockage privé" if message.audio.storage.exists(message.audio.name) else "Absent du stockage (référence en base)"
+        except Exception:
+            return "Vérification du stockage impossible"
 
     def has_add_permission(self, requete):
         return False
