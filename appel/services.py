@@ -1144,7 +1144,14 @@ def supprimer_vocal_apres_ecoute(message_id: int, destinataire_id: int, expedite
     if not message:
         raise ErreurMetier("Ce vocal ne vous est pas destiné.", 403)
     if message.audio:
-        message.audio.delete(save=True)
+        fichier = message.audio
+        nom_fichier = fichier.name
+        stockage = fichier.storage
+        stockage.delete(nom_fichier)
+        if stockage.exists(nom_fichier):
+            raise ErreurMetier("Le vocal n'a pas pu être supprimé du stockage.", 500)
+        message.audio = None
+        message.save(update_fields=["audio"])
     return True
 
 
