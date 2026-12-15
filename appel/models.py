@@ -258,6 +258,19 @@ class Message(models.Model):
     cree_le = models.DateTimeField(default=maintenant)
 
 
+class EcouteVocalEquipe(models.Model):
+    """Suivi des membres ayant terminÃ© l'Ã©coute d'un vocal de transmissions."""
+
+    message = models.ForeignKey(Message, on_delete=models.CASCADE, related_name="ecoutes_vocales")
+    compte = models.ForeignKey(Compte, on_delete=models.CASCADE, related_name="ecoutes_vocaux_equipe")
+    ecoute_le = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["message", "compte"], name="ecoute_vocal_equipe_unique"),
+        ]
+
+
 class MessagePrive(models.Model):
     TYPES = [("texte", "Texte"), ("audio", "Vocal"), ("appel_manque", "Appel manqué")]
 

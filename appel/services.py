@@ -26,6 +26,7 @@ from .models import (
     AppareilPatient,
     Chambre,
     Compte,
+    EcouteVocalEquipe,
     Etablissement,
     JetonPushMobile,
     LogoEtablissement,
@@ -154,7 +155,8 @@ def alerte_dict(a: Alerte | None) -> dict | None:
 
 def message_dict(m: Message) -> dict:
     return {"id": m.id, "auteur": m.auteur, "auteur_id": m.auteur_compte_id, "texte": m.texte,
-            "cree_le": iso(m.cree_le), "type": m.type, "audio_type": m.audio_type}
+            "cree_le": iso(m.cree_le), "type": m.type, "audio_type": m.audio_type,
+            "audio_disponible": bool(m.audio)}
 
 
 def message_prive_dict(m: MessagePrive) -> dict:
@@ -1064,7 +1066,62 @@ def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio
         raise ErreurMetier("L'enregistrement vocal est vide.")
     m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id,
                                texte="", type="audio", audio=audio, audio_type=audio_type)
+    destinataires = Compte.objects.filter(
+        etablissement=etab, statut="actif", role__in=("infirmier", "medecin", "admin")
+    ).exclude(id=auteur_id).values_list("id", flat=True)
+    EcouteVocalEquipe.objects.bulk_create(
+        [EcouteVocalEquipe(message=m, compte_id=compte_id) for compte_id in destinataires]
+    )
     return message_dict(m)
+
+
+@transaction.atomic
+def confirmer_ecoute_vocal_equipe(message_id: int, compte: Compte) -> bool:
+    message = Message.objects.select_for_update().filter(
+        id=message_id, etablissement=compte.etablissement, type="audio"
+    ).first()
+    if not message:
+        raise ErreurMetier("Message vocal introuvable.", 404)
+    if message.auteur_compte_id == compte.id:
+        return False
+    if not message.audio:
+        return True
+
+    ecoute = EcouteVocalEquipe.objects.filter(message=message, compte=compte).first()
+    if not ecoute:
+        # Les vocaux crÃ©Ã©s avant l'activation du suivi reÃ§oivent un instantanÃ© des membres actifs.
+        destinataires = Compte.objects.filter(
+            etablissement=message.etablissement,
+            statut="actif",
+            role__in=("infirmier", "medecin", "admin"),
+        ).exclude(id=message.auteur_compte_id).values_list("id", flat=True)
+        EcouteVocalEquipe.objects.bulk_create(
+            [EcouteVocalEquipe(message=message, compte_id=compte_id) for compte_id in destinataires],
+            ignore_conflicts=True,
+        )
+        ecoute = EcouteVocalEquipe.objects.filter(message=message, compte=compte).first()
+    if not ecoute:
+        raise ErreurMetier("Ce vocal n'est pas destinÃ© Ã  votre compte.", 403)
+    if ecoute.ecoute_le is None:
+        ecoute.ecoute_le = maintenant()
+        ecoute.save(update_fields=["ecoute_le"])
+
+    restant = EcouteVocalEquipe.objects.filter(
+        message=message, compte__statut="actif", ecoute_le__isnull=True
+    ).exists()
+    destinataires_actifs = EcouteVocalEquipe.objects.filter(
+        message=message, compte__statut="actif"
+    ).exists()
+    if destinataires_actifs and not restant:
+        fichier = message.audio
+        nom_fichier = fichier.name
+        stockage = fichier.storage
+        stockage.delete(nom_fichier)
+        if stockage.exists(nom_fichier):
+            raise ErreurMetier("Le vocal n'a pas pu Ãªtre supprimÃ© du stockage.", 500)
+        message.audio = None
+        message.save(update_fields=["audio"])
+    return not bool(message.audio)
 
 
 def partenaire_medical(compte: Compte, autre_id: int) -> Compte:

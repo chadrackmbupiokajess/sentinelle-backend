@@ -319,6 +319,13 @@ def lire_vocal_equipe(requete, message_id: int):
     return reponse
 
 
+@api_view(["POST"])
+@permission_classes([EstSoignant])
+def confirmer_ecoute_vocal_equipe(requete, message_id: int):
+    supprime = services.confirmer_ecoute_vocal_equipe(message_id, requete.user)
+    return Response({"ok": True, "supprime": supprime})
+
+
 @api_view(["GET", "POST"])
 @permission_classes([EstSoignant])
 def messages_prives(requete, autre_id: int):

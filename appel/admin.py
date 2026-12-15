@@ -3,7 +3,7 @@
 from django.contrib import admin
 from django.db.models import Count
 
-from .models import Chambre, Compte, Etablissement, MessagePrive, TypeEtablissement
+from .models import Chambre, Compte, EcouteVocalEquipe, Etablissement, Message, MessagePrive, TypeEtablissement
 
 
 @admin.register(TypeEtablissement)
@@ -50,6 +50,41 @@ class CompteAdmin(admin.ModelAdmin):
     search_fields = ("nom", "identifiant")
     fields = ("etablissement", "identifiant", "nom", "role", "statut", "doit_changer", "is_staff", "is_superuser", "cree_le")
     readonly_fields = ("cree_le",)
+
+
+@admin.register(Message)
+class MessageEquipeAdmin(admin.ModelAdmin):
+    list_display = ("id", "cree_le", "etablissement", "auteur", "type", "suivi_ecoutes", "etat_vocal")
+    list_filter = ("type", "cree_le", "etablissement")
+    search_fields = ("auteur", "texte", "etablissement__nom")
+    fields = (
+        "etablissement", "auteur", "auteur_compte", "type", "texte", "cree_le",
+        "nom_fichier_vocal", "audio_type", "suivi_ecoutes", "etat_vocal",
+    )
+    readonly_fields = fields
+
+    @admin.display(description="Écoutes terminées")
+    def suivi_ecoutes(self, message):
+        suivis = EcouteVocalEquipe.objects.filter(message=message, compte__statut="actif")
+        return f"{suivis.filter(ecoute_le__isnull=False).count()}/{suivis.count()}"
+
+    @admin.display(description="Fichier vocal")
+    def nom_fichier_vocal(self, message):
+        return message.audio.name if message.audio and message.audio.name else "Aucun fichier"
+
+    @admin.display(description="État du stockage")
+    def etat_vocal(self, message):
+        if message.type != "audio":
+            return "—"
+        if not message.audio or not message.audio.name:
+            return "Supprimé après écoute par l’équipe"
+        try:
+            return "Présent dans le stockage privé" if message.audio.storage.exists(message.audio.name) else "Absent du stockage (référence en base)"
+        except Exception:
+            return "Vérification du stockage impossible"
+
+    def has_add_permission(self, requete):
+        return False
 
 
 @admin.register(MessagePrive)
