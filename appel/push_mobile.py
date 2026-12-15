@@ -61,10 +61,10 @@ def _notification(donnees: dict) -> tuple[str, str] | None:
 
 def _son_notification(type_notification: str) -> tuple[str, str]:
     if type_notification == "appel":
-        return "jessna-appels-v2", "jessna_appel"
+        return "jessna-appels-v3", "jessna_appel"
     if type_notification == "urgence":
-        return "jessna-urgences-v2", "jessna_urgent"
-    return "jessna-messages-v2", "jessna_message"
+        return "jessna-urgences-v3", "jessna_urgent"
+    return "jessna-messages-v3", "jessna_message"
 
 
 def envoyer(abonnement: dict, donnees: dict) -> tuple[bool, str]:
