@@ -156,7 +156,7 @@ def alerte_dict(a: Alerte | None) -> dict | None:
 def message_dict(m: Message) -> dict:
     return {"id": m.id, "auteur": m.auteur, "auteur_id": m.auteur_compte_id, "texte": m.texte,
             "cree_le": iso(m.cree_le), "type": m.type, "audio_type": m.audio_type,
-            "audio_disponible": bool(m.audio)}
+            "audio_disponible": bool(m.audio), "vocal_expire_le": iso(m.vocal_expire_le)}
 
 
 def message_prive_dict(m: MessagePrive) -> dict:
@@ -1065,7 +1065,8 @@ def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio
     if not audio:
         raise ErreurMetier("L'enregistrement vocal est vide.")
     m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id,
-                               texte="", type="audio", audio=audio, audio_type=audio_type)
+                               texte="", type="audio", audio=audio, audio_type=audio_type,
+                               vocal_expire_le=maintenant() + timedelta(days=30))
     destinataires = Compte.objects.filter(
         etablissement=etab, statut="actif", role__in=("infirmier", "medecin", "admin")
     ).exclude(id=auteur_id).values_list("id", flat=True)
@@ -1122,6 +1123,37 @@ def confirmer_ecoute_vocal_equipe(message_id: int, compte: Compte) -> bool:
         message.audio = None
         message.save(update_fields=["audio"])
     return not bool(message.audio)
+
+
+def purger_vocaux_equipe_expires() -> tuple[int, int]:
+    """Supprime les fichiers de transmissions arrivés à leur échéance de 30 jours."""
+    date_limite = maintenant()
+    ids = list(Message.objects.filter(
+        type="audio", audio__gt="", vocal_expire_le__lte=date_limite
+    ).values_list("id", flat=True))
+    supprimes = 0
+    echecs = 0
+    for message_id in ids:
+        with transaction.atomic():
+            message = Message.objects.select_for_update().filter(
+                id=message_id, type="audio", audio__gt="", vocal_expire_le__lte=date_limite
+            ).first()
+            if not message:
+                continue
+            fichier = message.audio
+            try:
+                nom_fichier = fichier.name
+                stockage = fichier.storage
+                stockage.delete(nom_fichier)
+                if stockage.exists(nom_fichier):
+                    echecs += 1
+                    continue
+                message.audio = None
+                message.save(update_fields=["audio"])
+                supprimes += 1
+            except Exception:
+                echecs += 1
+    return supprimes, echecs
 
 
 def partenaire_medical(compte: Compte, autre_id: int) -> Compte:

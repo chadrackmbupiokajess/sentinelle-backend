@@ -2,6 +2,7 @@
 
 from django.contrib import admin
 from django.db.models import Count
+from django.utils import timezone
 
 from .models import Chambre, Compte, EcouteVocalEquipe, Etablissement, Message, MessagePrive, TypeEtablissement
 
@@ -54,11 +55,11 @@ class CompteAdmin(admin.ModelAdmin):
 
 @admin.register(Message)
 class MessageEquipeAdmin(admin.ModelAdmin):
-    list_display = ("id", "cree_le", "etablissement", "auteur", "type", "suivi_ecoutes", "etat_vocal")
-    list_filter = ("type", "cree_le", "etablissement")
+    list_display = ("id", "cree_le", "etablissement", "auteur", "type", "suivi_ecoutes", "vocal_expire_le", "etat_vocal")
+    list_filter = ("type", "cree_le", "vocal_expire_le", "etablissement")
     search_fields = ("auteur", "texte", "etablissement__nom")
     fields = (
-        "etablissement", "auteur", "auteur_compte", "type", "texte", "cree_le",
+        "etablissement", "auteur", "auteur_compte", "type", "texte", "cree_le", "vocal_expire_le",
         "nom_fichier_vocal", "audio_type", "suivi_ecoutes", "etat_vocal",
     )
     readonly_fields = fields
@@ -78,6 +79,8 @@ class MessageEquipeAdmin(admin.ModelAdmin):
             return "—"
         if not message.audio or not message.audio.name:
             return "Supprimé après écoute par l’équipe"
+        if message.vocal_expire_le and message.vocal_expire_le <= timezone.now():
+            return "Échu — en attente de la tâche de nettoyage"
         try:
             return "Présent dans le stockage privé" if message.audio.storage.exists(message.audio.name) else "Absent du stockage (référence en base)"
         except Exception:

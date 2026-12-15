@@ -71,6 +71,16 @@ python manage.py collectstatic --noinput
 
 Puis onglet **Web** → **Reload**.
 
+### Suppression automatique des vocaux de transmissions
+
+Les vocaux de groupe sont supprimés après l'écoute de tous les membres actifs, ou au plus tard 30 jours après leur envoi. Pour que le délai maximal s'applique même si personne n'ouvre l'application, ajoutez une tâche quotidienne dans l'onglet **Tasks** de PythonAnywhere (par exemple à 03:00) :
+
+```bash
+/home/VOTRE_NOM/.virtualenvs/sentinelle/bin/python /home/VOTRE_NOM/Sentinelle-la-colombe-django/manage.py purger_vocaux_transmissions
+```
+
+Pour le déploiement `gescmlc`, adaptez le chemin du projet à `/home/gescmlc/sentinelle-backend/manage.py` si c'est toujours son emplacement. La tâche efface uniquement les fichiers audio expirés et conserve les messages dans le chat.
+
 ### Réglages (fichier `.env`)
 
 Les valeurs de déploiement sont lues depuis `.env` (voir `.env.example`) ou depuis

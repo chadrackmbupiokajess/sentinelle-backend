@@ -255,6 +255,7 @@ class Message(models.Model):
     type = models.CharField(max_length=14, default="texte")
     audio = models.FileField(upload_to="vocaux_equipe/%Y/%m/", null=True, blank=True)
     audio_type = models.CharField(max_length=40, null=True)
+    vocal_expire_le = models.DateTimeField(null=True, blank=True, db_index=True)
     cree_le = models.DateTimeField(default=maintenant)
 
 
