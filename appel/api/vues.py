@@ -422,7 +422,22 @@ def jarrive(requete, message_id: int):
         raise ErreurMetier("Aucune urgence active pour ce message.", 400)
     if urgence.destinataire_id != compte.id:
         raise ErreurMetier("Vous n'êtes pas le destinataire de cette urgence.", 403)
+    demandeur_id = urgence.message.expediteur_id
+    confirmation = services.ajouter_message_prive(
+        compte.id,
+        demandeur_id,
+        f"{compte.nom} arrive et prend votre urgence en charge.",
+    )
     fermeture = services.clore_urgence(message_id, compte.nom)
+    temps_reel.a_un_compte(
+        compte.etablissement_id,
+        demandeur_id,
+        {"type": "message_prive", "message": confirmation},
+    )
+    push.envoyer_compte(
+        demandeur_id,
+        push.donnees_message_prive(confirmation, compte.etablissement.slug),
+    )
     temps_reel.a_un_compte(
         compte.etablissement_id, compte.id, {"type": "urgence_terminee", "message_id": message_id, "par": compte.nom}
     )

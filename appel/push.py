@@ -156,8 +156,8 @@ def donnees_appel(alerte: dict, slug: str, v: dict) -> dict:
     return {
         "type": "appel",
         "tag": f"appel-{alerte['id']}",
-        "titre": f"🔔 {lieu}{place}",
-        "corps": f"{v['beneficiaire']}{qui} appelle. Ouvrez Jessna pour accuser réception.",
+        "titre": f"Appel en cours — {lieu}{place}",
+        "corps": f"Appel lancé par {v['beneficiaire']}{qui}. Ouvrez JSTL pour prendre l'appel.",
         "url": f"/{slug}",
         "alerte_id": alerte["id"],
         "garder_ouverte": True,
@@ -181,8 +181,8 @@ def donnees_urgence(
     return {
         "type": "urgence",
         "tag": f"urgence-privee-{message_id}",
-        "titre": f"🚨 Urgence — {expediteur_nom} ({role})",
-        "corps": "Vous êtes demandé(e). Ouvrez Jessna puis appuyez sur « J'arrive ».",
+        "titre": f"Urgence — {expediteur_nom} ({role})",
+        "corps": f"Demande d'intervention envoyée par {expediteur_nom}. Ouvrez JSTL puis appuyez sur « J'arrive ».",
         "url": f"/{slug}?onglet=equipe&contact={expediteur_id}&message={message_id}",
         "message_id": message_id,
         "garder_ouverte": True,
@@ -194,7 +194,7 @@ def donnees_message_prive(message: dict, slug: str) -> dict:
     return {
         "type": "message_prive",
         "tag": f"message-prive-{message['id']}",
-        "titre": f"{'🎙️ Message vocal' if vocal else '💬 Message'} de {message['expediteur_nom']}",
+        "titre": f"{'Message vocal' if vocal else 'Message'} de {message['expediteur_nom']}",
         "corps": "Ouvrez Jessna pour le consulter.",
         "url": f"/{slug}?onglet=equipe&contact={message['expediteur_id']}&message={message['id']}",
         "garder_ouverte": False,
