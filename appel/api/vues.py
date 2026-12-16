@@ -570,6 +570,17 @@ def admin_comptes(requete):
     return Response(services.lister_comptes(_etab(requete)))
 
 
+@api_view(["GET", "POST"])
+@permission_classes([EstAdministrateur])
+def admin_roles(requete):
+    if requete.method == "GET":
+        return Response(services.lister_roles_personnalises(_etab(requete)))
+    d = s.valider(s.NouveauRolePersonnalise, requete.data)
+    role = services.creer_role_personnalise(_etab(requete), d["nom"])
+    _diffuser(requete)
+    return Response(role, status=201)
+
+
 @api_view(["POST"])
 @permission_classes([EstAdministrateur])
 def admin_statut(requete, compte_id: int):

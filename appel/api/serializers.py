@@ -47,6 +47,10 @@ class NouveauRole(serializers.Serializer):
     role = serializers.CharField(max_length=20)
 
 
+class NouveauRolePersonnalise(serializers.Serializer):
+    nom = serializers.CharField(min_length=2, max_length=40, trim_whitespace=True)
+
+
 class NouvelleChambre(serializers.Serializer):
     id = serializers.CharField(min_length=1, max_length=12)
     libelle = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")

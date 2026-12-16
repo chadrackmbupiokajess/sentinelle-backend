@@ -32,6 +32,7 @@ from .models import (
     LogoEtablissement,
     Message,
     MessagePrive,
+    RolePersonnalise,
     Sejour,
     SessionSoignant,
     TypeEtablissement,
@@ -84,6 +85,10 @@ def compte_public(c: Compte) -> dict:
         "identifiant": c.identifiant,
         "nom": c.nom,
         "role": c.role,
+        "role_personnalise": (
+            {"code": c.role_personnalise.code, "nom": c.role_personnalise.nom}
+            if c.role_personnalise_id else None
+        ),
         "statut": c.statut,
         "cree_le": iso(c.cree_le),
         "doit_changer": bool(c.doit_changer),
@@ -587,7 +592,7 @@ def supprimer_jeton_push_mobile(compte_id: int, jeton: str) -> None:
 def lister_comptes(etab: Etablissement) -> list[dict]:
     t = maintenant()
     comptes = (
-        Compte.objects.select_related("etablissement", "etablissement__type")
+        Compte.objects.select_related("etablissement", "etablissement__type", "role_personnalise")
         .filter(etablissement=etab)
         .annotate(nb_sessions=Count("sessions", filter=Q(sessions__expire_le__gt=t)))
     )
@@ -634,17 +639,46 @@ def changer_statut(etab: Etablissement, compte_id: int, statut: str, par: Compte
 
 
 def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) -> dict:
-    if role not in ("infirmier", "medecin", "admin"):
+    role_personnalise = None
+    role_base = role
+    if role.startswith("personnalise:"):
+        try:
+            role_personnalise = RolePersonnalise.objects.get(
+                id=int(role.partition(":")[2]), etablissement=etab
+            )
+        except (ValueError, RolePersonnalise.DoesNotExist):
+            raise ErreurMetier("Rôle personnalisé introuvable dans cette structure.", 404)
+        role_base = "infirmier"
+    elif role not in ("infirmier", "medecin", "admin"):
         raise ErreurMetier("Rôle inconnu.")
     with transaction.atomic():
         compte = _exiger_compte(etab, compte_id)
-        if compte.role == "admin" and role != "admin" and compte.statut == "actif" and _admins_actifs(etab) <= 1:
+        if compte.role == "admin" and role_base != "admin" and compte.statut == "actif" and _admins_actifs(etab) <= 1:
             raise ErreurMetier("Il doit rester au moins un administrateur actif.", 409)
-        if compte.id == par.id and role != "admin":
+        if compte.id == par.id and role_base != "admin":
             raise ErreurMetier("Demandez à un autre administrateur de modifier votre rôle.", 409)
-        compte.role = role
-        compte.save(update_fields=["role"])
+        compte.role = role_base
+        compte.role_personnalise = role_personnalise
+        compte.save(update_fields=["role", "role_personnalise"])
     return compte_public(compte)
+
+
+def lister_roles_personnalises(etab: Etablissement) -> list[dict]:
+    return [{"code": role.code, "nom": role.nom} for role in RolePersonnalise.objects.filter(etablissement=etab)]
+
+
+def creer_role_personnalise(etab: Etablissement, nom: str) -> dict:
+    nom = nom.strip()
+    if len(nom) < 2:
+        raise ErreurMetier("Le nom du rôle doit contenir au moins 2 caractères.")
+    try:
+        with transaction.atomic():
+            role, cree = RolePersonnalise.objects.get_or_create(etablissement=etab, nom=nom)
+            if not cree:
+                raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
+    except IntegrityError:
+        raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
+    return {"code": role.code, "nom": role.nom}
 
 
 def supprimer_compte(etab: Etablissement, compte_id: int, par: Compte) -> None:

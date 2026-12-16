@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
 from django.db import models
+from django.db.models.functions import Lower
 
 from .outils import maintenant
 
@@ -77,6 +78,27 @@ class LogoEtablissement(models.Model):
         verbose_name = "logo d'établissement"
 
 
+class RolePersonnalise(models.Model):
+    """Nom de rôle propre à un établissement ; ses droits sont ceux du rôle Infirmier."""
+
+    etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="roles_personnalises")
+    nom = models.CharField(max_length=40)
+    cree_le = models.DateTimeField(default=maintenant)
+
+    class Meta:
+        ordering = ["nom"]
+        constraints = [
+            models.UniqueConstraint(Lower("nom"), "etablissement", name="role_perso_nom_etab_uniq"),
+        ]
+
+    @property
+    def code(self) -> str:
+        return f"personnalise:{self.pk}"
+
+    def __str__(self) -> str:
+        return self.nom
+
+
 # --------------------------------------------------------------------------
 # Comptes soignants
 # --------------------------------------------------------------------------
@@ -112,6 +134,9 @@ class Compte(AbstractBaseUser, PermissionsMixin):
 
     etablissement = models.ForeignKey(
         Etablissement, null=True, blank=True, on_delete=models.CASCADE, related_name="comptes"
+    )
+    role_personnalise = models.ForeignKey(
+        RolePersonnalise, null=True, blank=True, on_delete=models.SET_NULL, related_name="comptes"
     )
     # Unique DANS un établissement : « mechack » peut exister à la fois chez Mbu et chez Lafleur.
     identifiant = models.CharField(max_length=30, db_index=True)
