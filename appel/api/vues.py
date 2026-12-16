@@ -610,6 +610,15 @@ def admin_deconnecter(requete, compte_id: int):
     return Response(status=204)
 
 
+@api_view(["DELETE"])
+@permission_classes([EstAdministrateur])
+def admin_supprimer_compte(requete, compte_id: int):
+    services.supprimer_compte(_etab(requete), compte_id, requete.user)
+    temps_reel.fermer_compte(requete.user.etablissement_id, compte_id, journaliser=False)
+    _diffuser(requete)
+    return Response(status=204)
+
+
 @api_view(["GET", "POST"])
 @permission_classes([EstAdministrateur])
 def admin_chambres(requete):

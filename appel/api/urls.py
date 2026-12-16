@@ -53,6 +53,7 @@ urlpatterns = [
     path("admin/comptes/<int:compte_id>/role", v.admin_role),
     path("admin/comptes/<int:compte_id>/reinitialiser", v.admin_reinitialiser),
     path("admin/comptes/<int:compte_id>/deconnecter", v.admin_deconnecter),
+    path("admin/comptes/<int:compte_id>", v.admin_supprimer_compte),
     path("admin/chambres", v.admin_chambres),
     path("admin/chambres/<str:chambre_id>", v.admin_supprimer_chambre),
     path("admin/chambres/<str:chambre_id>/lits", v.admin_changer_lits),

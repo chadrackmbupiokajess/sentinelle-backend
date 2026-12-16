@@ -210,9 +210,10 @@ def a_un_compte(etab_id: int, compte_id: int, donnees: dict) -> None:
     _envoyer_groupe(groupe_compte(compte_id), {"type": "transmettre", "donnees": donnees})
 
 
-def fermer_compte(etab_id: int, compte_id: int) -> None:
+def fermer_compte(etab_id: int, compte_id: int, journaliser: bool = True) -> None:
     """Déconnecte immédiatement tous les écrans d'un compte (désactivé, rôle modifié…)."""
-    _journaliser(etab_id, {"type": "_fermeture", "code": 4401}, compte_id)
+    if journaliser:
+        _journaliser(etab_id, {"type": "_fermeture", "code": 4401}, compte_id)
     retirer(compte_id)
     _envoyer_groupe(groupe_compte(compte_id), {"type": "fermer", "code": 4401})
 

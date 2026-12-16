@@ -647,6 +647,17 @@ def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) ->
     return compte_public(compte)
 
 
+def supprimer_compte(etab: Etablissement, compte_id: int, par: Compte) -> None:
+    """Supprime définitivement un compte et les données qui en dépendent."""
+    with transaction.atomic():
+        compte = _exiger_compte(etab, compte_id)
+        if compte.id == par.id:
+            raise ErreurMetier("Vous ne pouvez pas supprimer votre propre compte.", 409)
+        if compte.role == "admin" and compte.statut == "actif" and _admins_actifs(etab) <= 1:
+            raise ErreurMetier("Il doit rester au moins un administrateur actif.", 409)
+        compte.delete()
+
+
 def reinitialiser_mot_de_passe(etab: Etablissement, compte_id: int) -> str:
     """Génère un mot de passe provisoire (à changer à la prochaine connexion)."""
     provisoire = mot_de_passe_temporaire()
