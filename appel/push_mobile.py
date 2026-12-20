@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import threading
 from datetime import timedelta
@@ -18,6 +19,12 @@ _APP_NAME = "sentinelle-mobile-fcm"
 
 
 def disponible() -> bool:
+    contenu_json = getattr(settings, "SENTINELLE_FCM_CREDENTIALS_JSON", "")
+    if contenu_json:
+        try:
+            return isinstance(json.loads(contenu_json), dict)
+        except (TypeError, json.JSONDecodeError):
+            return False
     chemin = getattr(settings, "SENTINELLE_FCM_CREDENTIALS", "")
     return bool(chemin and Path(chemin).is_file())
 
@@ -33,6 +40,18 @@ def _firebase_app():
             try:
                 return firebase_admin.get_app(_APP_NAME)
             except ValueError:
+                contenu_json = getattr(settings, "SENTINELLE_FCM_CREDENTIALS_JSON", "")
+                if contenu_json:
+                    try:
+                        donnees_identifiants = json.loads(contenu_json)
+                    except (TypeError, json.JSONDecodeError) as exc:
+                        raise RuntimeError("La variable JSON du compte de service Firebase est invalide.") from exc
+                    if not isinstance(donnees_identifiants, dict):
+                        raise RuntimeError("La variable JSON du compte de service Firebase doit contenir un objet JSON.")
+                    return firebase_admin.initialize_app(
+                        credentials.Certificate(donnees_identifiants),
+                        name=_APP_NAME,
+                    )
                 chemin = getattr(settings, "SENTINELLE_FCM_CREDENTIALS", "")
                 if not chemin or not Path(chemin).is_file():
                     raise RuntimeError("Le fichier de compte de service Firebase est absent.")
