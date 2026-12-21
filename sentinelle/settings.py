@@ -45,7 +45,10 @@ def _cle_secrete() -> str:
 
 SECRET_KEY = _cle_secrete()
 DEBUG = env_bool("DJANGO_DEBUG")
-ALLOWED_HOSTS = env_liste("SENTINELLE_HOTES", "*")
+ALLOWED_HOSTS = env_liste(
+    "SENTINELLE_HOTES",
+    "sentinelle.go.altare.global,gescmlc.pythonanywhere.com,localhost,127.0.0.1,192.168.1.6",
+)
 
 INSTALLED_APPS = [
     "django.contrib.admin",
