@@ -737,6 +737,15 @@ def admin_changer_service_chambre(requete, chambre_id: str):
     return Response(chambre)
 
 
+@api_view(["POST"])
+@permission_classes([EstAdministrateur])
+def admin_changer_libelle_chambre(requete, chambre_id: str):
+    d = s.valider(s.LibelleLieu, requete.data)
+    chambre = services.changer_libelle_chambre(_etab(requete), chambre_id, d["libelle"])
+    _diffuser(requete)
+    return Response(chambre)
+
+
 @api_view(["DELETE"])
 @permission_classes([EstAdministrateur])
 def admin_supprimer_chambre(requete, chambre_id: str):

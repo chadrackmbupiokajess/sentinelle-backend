@@ -897,6 +897,14 @@ def changer_service_chambre(etab: Etablissement, numero: str, service: str) -> d
     return chambre_dict(ch, complete=True)
 
 
+def changer_libelle_chambre(etab: Etablissement, numero: str, libelle: str) -> dict:
+    ch = _chambre(etab, numero)
+    libelle = " ".join(libelle.split())
+    ch.libelle = libelle[:60] or f"{etab.vocabulaire['lieu']} {ch.numero}"
+    ch.save(update_fields=["libelle"])
+    return chambre_dict(ch, complete=True)
+
+
 def regenerer_code(etab: Etablissement, numero: str) -> dict:
     ch = _chambre(etab, numero)
     ch.code = _code_chambre_libre(numero)

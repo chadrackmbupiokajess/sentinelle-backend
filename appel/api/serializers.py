@@ -66,6 +66,10 @@ class ServiceLieu(serializers.Serializer):
     service = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
 
 
+class LibelleLieu(serializers.Serializer):
+    libelle = serializers.CharField(max_length=60, allow_blank=True, trim_whitespace=True)
+
+
 class NombreLits(serializers.Serializer):
     lits = serializers.IntegerField(min_value=1, max_value=40)
 

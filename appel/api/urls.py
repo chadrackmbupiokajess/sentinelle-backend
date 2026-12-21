@@ -64,6 +64,7 @@ urlpatterns = [
     path("admin/chambres/<str:chambre_id>", v.admin_supprimer_chambre),
     path("admin/chambres/<str:chambre_id>/lits", v.admin_changer_lits),
     path("admin/chambres/<str:chambre_id>/service", v.admin_changer_service_chambre),
+    path("admin/chambres/<str:chambre_id>/libelle", v.admin_changer_libelle_chambre),
     path("admin/chambres/<str:chambre_id>/code", v.admin_regenerer_code),
     # Bornes patient
     path("bornes/<str:jeton>", v.lire_borne),
