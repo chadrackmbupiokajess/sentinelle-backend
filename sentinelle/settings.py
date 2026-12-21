@@ -162,6 +162,10 @@ CORS_ALLOWED_ORIGINS = [o for o in _origines if o != "*"]
 CORS_ALLOW_HEADERS = ["authorization", "content-type", "x-sejour"]
 CORS_PREFLIGHT_MAX_AGE = 600
 
+# Origines HTTPS autorisÃ©es Ã  soumettre des formulaires Django (admin inclus).
+# Ã€ dÃ©clarer sÃ©parÃ©ment de CORS, surtout derriÃ¨re un proxy TLS.
+CSRF_TRUSTED_ORIGINS = env_liste("SENTINELLE_CSRF_ORIGINES", "")
+
 # Derrière un proxy (PythonAnywhere, Caddy) : la vraie adresse du visiteur est
 # dans X-Real-IP / X-Forwarded-For (sert aux limites anti-abus).
 SENTINELLE_IP_PROXY = env_bool("SENTINELLE_IP_PROXY", True)
