@@ -878,7 +878,7 @@ def _exiger_lit(etab: Etablissement, numero: str, lit: int) -> Chambre:
 
 def admettre(etab: Etablissement, numero: str, lit: int, initiales: str, par: str, sortie_prevue: str | None) -> dict:
     """Ouvre un séjour sur un lit et renvoie le code à donner au patient."""
-    initiales = re.sub(r"[^A-Za-zÀ-ÿ. -]", "", initiales).strip().upper()[:6]
+    initiales = re.sub(r"[^A-Za-zÀ-ÿ. -]", "", initiales).strip().upper()[:30]
     prevue = _valider_sortie_prevue(sortie_prevue)
     t = maintenant().replace(microsecond=0)
     with transaction.atomic():

@@ -63,7 +63,7 @@ class NombreLits(serializers.Serializer):
 
 
 class Admission(serializers.Serializer):
-    initiales = serializers.CharField(max_length=10, required=False, allow_blank=True, default="")
+    initiales = serializers.CharField(max_length=30, required=False, allow_blank=True, default="")
     sortie_prevue = serializers.CharField(max_length=40, required=False, allow_blank=True, allow_null=True, default=None)
 
 

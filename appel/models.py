@@ -228,7 +228,7 @@ class Sejour(models.Model):
     chambre = models.ForeignKey(Chambre, on_delete=models.CASCADE, related_name="sejours")
     lit = models.PositiveSmallIntegerField(default=1)
     code = models.CharField(max_length=8)
-    initiales = models.CharField(max_length=10, blank=True, default="")
+    initiales = models.CharField(max_length=30, blank=True, default="")
     admis_le = models.DateTimeField()
     admis_par = models.CharField(max_length=60)
     expire_le = models.DateTimeField()
