@@ -697,6 +697,30 @@ def creer_role_personnalise(etab: Etablissement, nom: str) -> dict:
     return {"code": role.code, "nom": role.nom}
 
 
+def modifier_role_personnalise(etab: Etablissement, role_id: int, nom: str) -> dict:
+    nom = nom.strip()
+    if len(nom) < 2 or len(nom) > 40:
+        raise ErreurMetier("Le nom du rôle doit contenir entre 2 et 40 caractères.")
+    role = RolePersonnalise.objects.filter(etablissement=etab, id=role_id).first()
+    if not role:
+        raise ErreurMetier("Rôle personnalisé introuvable dans cette structure.", 404)
+    try:
+        with transaction.atomic():
+            role = RolePersonnalise.objects.select_for_update().get(id=role_id, etablissement=etab)
+            role.nom = nom
+            role.save(update_fields=["nom"])
+    except IntegrityError:
+        raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
+    return {"code": role.code, "nom": role.nom}
+
+
+def supprimer_role_personnalise(etab: Etablissement, role_id: int) -> None:
+    role = RolePersonnalise.objects.filter(etablissement=etab, id=role_id).first()
+    if not role:
+        raise ErreurMetier("Rôle personnalisé introuvable dans cette structure.", 404)
+    role.delete()
+
+
 def supprimer_compte(etab: Etablissement, compte_id: int, par: Compte) -> None:
     """Supprime définitivement un compte et les données qui en dépendent."""
     with transaction.atomic():

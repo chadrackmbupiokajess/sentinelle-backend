@@ -622,6 +622,20 @@ def admin_roles(requete):
     return Response(role, status=201)
 
 
+@api_view(["PATCH", "DELETE"])
+@permission_classes([EstAdministrateur])
+def admin_role_personnalise(requete, role_id: int):
+    etab = _etab(requete)
+    if requete.method == "DELETE":
+        services.supprimer_role_personnalise(etab, role_id)
+        _diffuser(requete)
+        return Response(status=204)
+    d = s.valider(s.NouveauRolePersonnalise, requete.data)
+    role = services.modifier_role_personnalise(etab, role_id, d["nom"])
+    _diffuser(requete)
+    return Response(role)
+
+
 @api_view(["POST"])
 @permission_classes([EstAdministrateur])
 def admin_statut(requete, compte_id: int):
