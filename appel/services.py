@@ -169,6 +169,7 @@ def message_dict(m: Message, compte_id: int | None = None) -> dict:
             "audio_disponible": audio_disponible, "vocal_expire_le": iso(m.vocal_expire_le),
             "suppression_pour_tous_possible": bool(
                 compte_id is not None and m.auteur_compte_id == compte_id
+                and m.cree_le >= maintenant() - timedelta(hours=13)
                 and (m.type != "audio" or (audio_disponible and not deja_ecoute))
             )}
 
@@ -187,6 +188,7 @@ def message_prive_dict(m: MessagePrive, compte_id: int | None = None) -> dict:
         "audio_disponible": bool(m.audio),
         "suppression_pour_tous_possible": bool(
             compte_id is not None and m.expediteur_id == compte_id
+            and m.cree_le >= maintenant() - timedelta(hours=13)
             and (m.type != "audio" or bool(m.audio))
         ),
     }
@@ -1127,6 +1129,8 @@ def supprimer_message_equipe(message_id: int, compte: Compte, pour_tous: bool) -
             return {"id": message.id, "pour_tous": False}
         if message.auteur_compte_id != compte.id:
             raise ErreurMetier("Vous pouvez supprimer pour tous uniquement vos propres messages.", 403)
+        if message.cree_le < maintenant() - timedelta(hours=13):
+            raise ErreurMetier("Le délai de 13 heures pour supprimer ce message pour tous est dépassé.", 409)
         if message.type == "audio" and (
             not message.audio or EcouteVocalEquipe.objects.filter(message=message, ecoute_le__isnull=False).exists()
         ):
@@ -1279,6 +1283,8 @@ def supprimer_message_prive(message_id: int, compte: Compte, pour_tous: bool) ->
             return {"id": message.id, "autre_id": message.destinataire_id if message.expediteur_id == compte.id else message.expediteur_id, "pour_tous": False}
         if message.expediteur_id != compte.id:
             raise ErreurMetier("Vous pouvez supprimer pour tous uniquement vos propres messages.", 403)
+        if message.cree_le < maintenant() - timedelta(hours=13):
+            raise ErreurMetier("Le délai de 13 heures pour supprimer ce message pour tous est dépassé.", 409)
         if message.type == "audio" and not message.audio:
             raise ErreurMetier("Ce vocal a déjà été écouté. Vous pouvez seulement le supprimer pour vous.", 409)
         autre_id = message.destinataire_id
