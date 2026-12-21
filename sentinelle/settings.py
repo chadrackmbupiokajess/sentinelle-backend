@@ -101,13 +101,24 @@ try:
     CHEMIN_BD.parent.mkdir(parents=True, exist_ok=True)  # si un autre dossier est choisi
 except OSError:
     pass
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": str(CHEMIN_BD),
-        "OPTIONS": {"timeout": 20},
+DATABASE_URL = env("DATABASE_URL")
+if DATABASE_URL:
+    import dj_database_url
+
+    DATABASES = {
+        "default": dj_database_url.parse(DATABASE_URL, conn_max_age=600),
     }
-}
+    # Altare supplies PGSSLMODE=require when its managed PostgreSQL is attached.
+    if env("PGSSLMODE"):
+        DATABASES["default"].setdefault("OPTIONS", {})["sslmode"] = env("PGSSLMODE")
+else:
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": str(CHEMIN_BD),
+            "OPTIONS": {"timeout": 20},
+        }
+    }
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 AUTH_USER_MODEL = "appel.Compte"
