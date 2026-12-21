@@ -81,19 +81,23 @@ class LogoEtablissement(models.Model):
 class RolePersonnalise(models.Model):
     """Nom de rôle propre à un établissement ; ses droits sont ceux du rôle Infirmier."""
 
+    ROLES_BASE = [("infirmier", "Infirmier"), ("medecin", "Médecin"), ("admin", "Administrateur")]
+
     etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="roles_personnalises")
     nom = models.CharField(max_length=40)
+    role_base = models.CharField(max_length=20, choices=ROLES_BASE, null=True, blank=True)
     cree_le = models.DateTimeField(default=maintenant)
 
     class Meta:
         ordering = ["nom"]
         constraints = [
-            models.UniqueConstraint(Lower("nom"), "etablissement", name="role_perso_nom_etab_uniq"),
+            models.UniqueConstraint(Lower("nom"), "etablissement", condition=models.Q(role_base__isnull=True), name="role_perso_nom_etab_uniq"),
+            models.UniqueConstraint(fields=["role_base", "etablissement"], condition=models.Q(role_base__isnull=False), name="role_base_etab_uniq"),
         ]
 
     @property
     def code(self) -> str:
-        return f"personnalise:{self.pk}"
+        return self.role_base or f"personnalise:{self.pk}"
 
     def __str__(self) -> str:
         return self.nom

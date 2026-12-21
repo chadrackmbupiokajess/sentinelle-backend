@@ -660,13 +660,15 @@ def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) ->
     if role.startswith("personnalise:"):
         try:
             role_personnalise = RolePersonnalise.objects.get(
-                id=int(role.partition(":")[2]), etablissement=etab
+                id=int(role.partition(":")[2]), etablissement=etab, role_base__isnull=True
             )
         except (ValueError, RolePersonnalise.DoesNotExist):
             raise ErreurMetier("Rôle personnalisé introuvable dans cette structure.", 404)
         role_base = "infirmier"
     elif role not in ("infirmier", "medecin", "admin"):
         raise ErreurMetier("Rôle inconnu.")
+    elif not RolePersonnalise.objects.filter(etablissement=etab, role_base=role).exists():
+        raise ErreurMetier("Ce rôle n’est plus disponible dans cette structure.", 404)
     with transaction.atomic():
         compte = _exiger_compte(etab, compte_id)
         if compte.role == "admin" and role_base != "admin" and compte.statut == "actif" and _admins_actifs(etab) <= 1:
@@ -680,13 +682,15 @@ def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) ->
 
 
 def lister_roles_personnalises(etab: Etablissement) -> list[dict]:
-    return [{"code": role.code, "nom": role.nom} for role in RolePersonnalise.objects.filter(etablissement=etab)]
+    return [{"id": role.id, "code": role.code, "nom": role.nom} for role in RolePersonnalise.objects.filter(etablissement=etab)]
 
 
 def creer_role_personnalise(etab: Etablissement, nom: str) -> dict:
     nom = nom.strip()
     if len(nom) < 2:
         raise ErreurMetier("Le nom du rôle doit contenir au moins 2 caractères.")
+    if RolePersonnalise.objects.filter(etablissement=etab, nom__iexact=nom).exists():
+        raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
     try:
         with transaction.atomic():
             role, cree = RolePersonnalise.objects.get_or_create(etablissement=etab, nom=nom)
@@ -694,7 +698,7 @@ def creer_role_personnalise(etab: Etablissement, nom: str) -> dict:
                 raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
     except IntegrityError:
         raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
-    return {"code": role.code, "nom": role.nom}
+    return {"id": role.id, "code": role.code, "nom": role.nom}
 
 
 def modifier_role_personnalise(etab: Etablissement, role_id: int, nom: str) -> dict:
@@ -707,18 +711,29 @@ def modifier_role_personnalise(etab: Etablissement, role_id: int, nom: str) -> d
     try:
         with transaction.atomic():
             role = RolePersonnalise.objects.select_for_update().get(id=role_id, etablissement=etab)
+            if RolePersonnalise.objects.filter(etablissement=etab, nom__iexact=nom).exclude(id=role_id).exists():
+                raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
             role.nom = nom
             role.save(update_fields=["nom"])
     except IntegrityError:
         raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
-    return {"code": role.code, "nom": role.nom}
+    return {"id": role.id, "code": role.code, "nom": role.nom}
 
 
-def supprimer_role_personnalise(etab: Etablissement, role_id: int) -> None:
-    role = RolePersonnalise.objects.filter(etablissement=etab, id=role_id).first()
-    if not role:
-        raise ErreurMetier("Rôle personnalisé introuvable dans cette structure.", 404)
-    role.delete()
+def supprimer_role_personnalise(etab: Etablissement, role_id: int) -> list[int]:
+    with transaction.atomic():
+        role = RolePersonnalise.objects.select_for_update().filter(etablissement=etab, id=role_id).first()
+        if not role:
+            raise ErreurMetier("Rôle introuvable dans cette structure.", 404)
+        comptes = Compte.objects.filter(etablissement=etab)
+        if role.role_base:
+            comptes = comptes.filter(role=role.role_base)
+        else:
+            comptes = comptes.filter(role_personnalise=role)
+        ids_comptes = list(comptes.values_list("id", flat=True))
+        comptes.update(role="infirmier", role_personnalise=None)
+        role.delete()
+    return ids_comptes
 
 
 def supprimer_compte(etab: Etablissement, compte_id: int, par: Compte) -> None:

@@ -627,7 +627,9 @@ def admin_roles(requete):
 def admin_role_personnalise(requete, role_id: int):
     etab = _etab(requete)
     if requete.method == "DELETE":
-        services.supprimer_role_personnalise(etab, role_id)
+        comptes_reattribues = services.supprimer_role_personnalise(etab, role_id)
+        for compte_id in comptes_reattribues:
+            temps_reel.fermer_compte(requete.user.etablissement_id, compte_id)
         _diffuser(requete)
         return Response(status=204)
     d = s.valider(s.NouveauRolePersonnalise, requete.data)
