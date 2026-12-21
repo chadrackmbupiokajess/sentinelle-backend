@@ -62,6 +62,10 @@ class NouveauService(serializers.Serializer):
     nom = serializers.CharField(min_length=2, max_length=60, trim_whitespace=True)
 
 
+class ServiceLieu(serializers.Serializer):
+    service = serializers.CharField(max_length=60, required=False, allow_blank=True, default="")
+
+
 class NombreLits(serializers.Serializer):
     lits = serializers.IntegerField(min_value=1, max_value=40)
 

@@ -781,6 +781,33 @@ def ajouter_service(etab: Etablissement, nom: str) -> dict:
     return {"id": service.id, "nom": service.nom}
 
 
+def modifier_service(etab: Etablissement, service_id: int, nom: str) -> dict:
+    nom = " ".join(nom.split())
+    if len(nom) < 2:
+        raise ErreurMetier("Le nom du service doit contenir au moins 2 caractères.")
+    try:
+        with transaction.atomic():
+            service = ServiceEtablissement.objects.select_for_update().filter(etablissement=etab, id=service_id).first()
+            if not service:
+                raise ErreurMetier("Service introuvable dans cette structure.", 404)
+            ancien_nom = service.nom
+            service.nom = nom
+            service.save(update_fields=["nom"])
+            Chambre.objects.filter(etablissement=etab, service__iexact=ancien_nom).update(service=nom)
+    except IntegrityError:
+        raise ErreurMetier("Un service porte déjà ce nom dans cette structure.", 409)
+    return {"id": service.id, "nom": service.nom}
+
+
+def supprimer_service(etab: Etablissement, service_id: int) -> None:
+    with transaction.atomic():
+        service = ServiceEtablissement.objects.select_for_update().filter(etablissement=etab, id=service_id).first()
+        if not service:
+            raise ErreurMetier("Service introuvable dans cette structure.", 404)
+        Chambre.objects.filter(etablissement=etab, service__iexact=service.nom).update(service="")
+        service.delete()
+
+
 def _entier_en_tete(texte: str) -> int:
     """Comme CAST(… AS INTEGER) de SQLite : « 12B » → 12, « A1 » → 0."""
     m = re.match(r"\d+", texte)
@@ -857,6 +884,16 @@ def changer_lits(etab: Etablissement, numero: str, lits: int) -> dict:
             )
         ch.lits = lits
         ch.save(update_fields=["lits"])
+    return chambre_dict(ch, complete=True)
+
+
+def changer_service_chambre(etab: Etablissement, numero: str, service: str) -> dict:
+    service = " ".join(service.split())
+    if service and not ServiceEtablissement.objects.filter(etablissement=etab, nom__iexact=service).exists():
+        raise ErreurMetier("Choisissez un service de la liste ou ajoutez-le d’abord.", 404)
+    ch = _chambre(etab, numero)
+    ch.service = service
+    ch.save(update_fields=["service"])
     return chambre_dict(ch, complete=True)
 
 

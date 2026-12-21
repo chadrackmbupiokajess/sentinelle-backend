@@ -698,10 +698,19 @@ def admin_chambres(requete):
     return Response(chambre, status=201)
 
 
-@api_view(["GET", "POST"])
+@api_view(["GET", "POST", "PATCH", "DELETE"])
 @permission_classes([EstAdministrateur])
-def admin_services(requete):
+def admin_services(requete, service_id: int | None = None):
     etab = _etab(requete)
+    if requete.method == "PATCH":
+        d = s.valider(s.NouveauService, requete.data)
+        service = services.modifier_service(etab, service_id, d["nom"])
+        _diffuser(requete)
+        return Response(service)
+    if requete.method == "DELETE":
+        services.supprimer_service(etab, service_id)
+        _diffuser(requete)
+        return Response(status=204)
     if requete.method == "GET":
         return Response(services.lister_services(etab))
     d = s.valider(s.NouveauService, requete.data)
@@ -715,6 +724,15 @@ def admin_services(requete):
 def admin_changer_lits(requete, chambre_id: str):
     d = s.valider(s.NombreLits, requete.data)
     chambre = services.changer_lits(_etab(requete), chambre_id, d["lits"])
+    _diffuser(requete)
+    return Response(chambre)
+
+
+@api_view(["POST"])
+@permission_classes([EstAdministrateur])
+def admin_changer_service_chambre(requete, chambre_id: str):
+    d = s.valider(s.ServiceLieu, requete.data)
+    chambre = services.changer_service_chambre(_etab(requete), chambre_id, d["service"])
     _diffuser(requete)
     return Response(chambre)
 
