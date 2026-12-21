@@ -281,6 +281,7 @@ class Message(models.Model):
     audio = models.FileField(upload_to="vocaux_equipe/%Y/%m/", null=True, blank=True)
     audio_type = models.CharField(max_length=40, null=True)
     vocal_expire_le = models.DateTimeField(null=True, blank=True, db_index=True)
+    masque_par = models.JSONField(default=list, blank=True)
     cree_le = models.DateTimeField(default=maintenant)
 
 
@@ -308,6 +309,7 @@ class MessagePrive(models.Model):
     type = models.CharField(max_length=14, choices=TYPES, default="texte")
     audio = models.FileField(upload_to="vocaux/%Y/%m/", null=True, blank=True)
     audio_type = models.CharField(max_length=40, null=True)
+    masque_par = models.JSONField(default=list, blank=True)
 
     class Meta:
         indexes = [

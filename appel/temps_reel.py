@@ -183,7 +183,7 @@ def messages_ouverture(compte: Compte) -> list[dict]:
     """Messages envoyés à l'ouverture d'une connexion (WebSocket ou première requête AJAX)."""
     return [
         {"type": "moi", "compte": services.compte_public(compte)},
-        {"type": "messages", "messages": services.messages(compte.etablissement)},
+        {"type": "messages", "messages": services.messages(compte.etablissement, compte_id=compte.id)},
         *(
             {"type": "message_prive", "message": message, "urgence": False, "silencieux": True}
             for message in services.appels_manques_non_lus(compte.id)

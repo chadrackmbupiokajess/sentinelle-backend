@@ -266,7 +266,7 @@ def terminer(requete, alerte_id: str):
 @permission_classes([EstSoignant])
 def messages(requete):
     if requete.method == "GET":
-        return Response(services.messages(_etab(requete)))
+        return Response(services.messages(_etab(requete), compte_id=requete.user.id))
     d = s.valider(s.NouveauMessage, requete.data)
     message = services.ajouter_message(_etab(requete), requete.user.nom, d["texte"], requete.user.id)
     temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
@@ -276,6 +276,19 @@ def messages(requete):
         sauf_compte_id=requete.user.id,
     )
     return Response(message, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([EstSoignant])
+def supprimer_message_equipe(requete, message_id: int):
+    pour_tous = requete.data.get("pour_tous") is True
+    resultat = services.supprimer_message_equipe(message_id, requete.user, pour_tous)
+    evenement = {"type": "message_supprime", "conversation": "equipe", "ids": [message_id], "pour_tous": pour_tous}
+    if pour_tous:
+        temps_reel.aux_soignants(requete.user.etablissement_id, evenement)
+    else:
+        temps_reel.a_un_compte(requete.user.etablissement_id, requete.user.id, evenement)
+    return Response(resultat)
 
 
 @api_view(["POST"])
@@ -323,6 +336,11 @@ def lire_vocal_equipe(requete, message_id: int):
 @permission_classes([EstSoignant])
 def confirmer_ecoute_vocal_equipe(requete, message_id: int):
     supprime = services.confirmer_ecoute_vocal_equipe(message_id, requete.user)
+    message = services.Message.objects.filter(id=message_id, etablissement=requete.user.etablissement).first()
+    if message and message.auteur_compte_id:
+        temps_reel.a_un_compte(requete.user.etablissement_id, message.auteur_compte_id, {
+            "type": "message_ecoute", "conversation": "equipe", "message_id": message_id,
+        })
     return Response({"ok": True, "supprime": supprime})
 
 
@@ -338,6 +356,26 @@ def messages_prives(requete, autre_id: int):
     temps_reel.a_un_compte(compte.etablissement_id, autre_id, {"type": "message_prive", "message": message})
     push.envoyer_compte(autre_id, push.donnees_message_prive(message, compte.etablissement.slug))
     return Response(message, status=201)
+
+
+@api_view(["POST"])
+@permission_classes([EstSoignant])
+def supprimer_message_prive(requete, message_id: int):
+    pour_tous = requete.data.get("pour_tous") is True
+    resultat = services.supprimer_message_prive(message_id, requete.user, pour_tous)
+    evenement = {
+        "type": "message_supprime",
+        "conversation": "prive",
+        "ids": [message_id],
+        "autre_id": resultat["autre_id"],
+        "pour_tous": pour_tous,
+    }
+    destinataires = {requete.user.id}
+    if pour_tous:
+        destinataires.add(resultat["autre_id"])
+    for compte_id in destinataires:
+        temps_reel.a_un_compte(requete.user.etablissement_id, compte_id, evenement)
+    return Response(resultat)
 
 
 @api_view(["POST"])
@@ -469,6 +507,9 @@ def lire_vocal(requete, autre_id: int, message_id: int):
 def confirmer_ecoute_vocal(requete, autre_id: int, message_id: int):
     services.partenaire_medical(requete.user, autre_id)
     services.supprimer_vocal_apres_ecoute(message_id, requete.user.id, autre_id)
+    temps_reel.a_un_compte(requete.user.etablissement_id, autre_id, {
+        "type": "message_ecoute", "conversation": "prive", "message_id": message_id,
+    })
     return Response({"ok": True})
 
 

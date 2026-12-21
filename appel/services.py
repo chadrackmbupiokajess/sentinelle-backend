@@ -158,13 +158,22 @@ def alerte_dict(a: Alerte | None) -> dict | None:
     }
 
 
-def message_dict(m: Message) -> dict:
+def message_dict(m: Message, compte_id: int | None = None) -> dict:
+    audio_disponible = bool(m.audio)
+    deja_ecoute = (
+        m.type == "audio"
+        and EcouteVocalEquipe.objects.filter(message_id=m.id, ecoute_le__isnull=False).exists()
+    )
     return {"id": m.id, "auteur": m.auteur, "auteur_id": m.auteur_compte_id, "texte": m.texte,
             "cree_le": iso(m.cree_le), "type": m.type, "audio_type": m.audio_type,
-            "audio_disponible": bool(m.audio), "vocal_expire_le": iso(m.vocal_expire_le)}
+            "audio_disponible": audio_disponible, "vocal_expire_le": iso(m.vocal_expire_le),
+            "suppression_pour_tous_possible": bool(
+                compte_id is not None and m.auteur_compte_id == compte_id
+                and (m.type != "audio" or (audio_disponible and not deja_ecoute))
+            )}
 
 
-def message_prive_dict(m: MessagePrive) -> dict:
+def message_prive_dict(m: MessagePrive, compte_id: int | None = None) -> dict:
     return {
         "id": m.id,
         "expediteur_id": m.expediteur_id,
@@ -175,6 +184,11 @@ def message_prive_dict(m: MessagePrive) -> dict:
         "lu_le": iso(m.lu_le),
         "type": m.type,
         "audio_type": m.audio_type,
+        "audio_disponible": bool(m.audio),
+        "suppression_pour_tous_possible": bool(
+            compte_id is not None and m.expediteur_id == compte_id
+            and (m.type != "audio" or bool(m.audio))
+        ),
     }
 
 
@@ -1096,14 +1110,36 @@ def _verifier_texte(texte: str) -> str:
     return texte
 
 
-def messages(etab: Etablissement, limite: int = 80) -> list[dict]:
+def messages(etab: Etablissement, limite: int = 80, compte_id: int | None = None) -> list[dict]:
     lignes = Message.objects.filter(etablissement=etab).order_by("-id")[:limite]
-    return [message_dict(m) for m in reversed(list(lignes))]
+    return [message_dict(m, compte_id) for m in reversed(list(lignes)) if compte_id is None or compte_id not in m.masque_par]
+
+
+def supprimer_message_equipe(message_id: int, compte: Compte, pour_tous: bool) -> dict:
+    with transaction.atomic():
+        message = Message.objects.select_for_update().filter(id=message_id, etablissement=compte.etablissement).first()
+        if not message:
+            raise ErreurMetier("Ce message est introuvable ou déjà supprimé.", 404)
+        if not pour_tous:
+            if compte.id not in message.masque_par:
+                message.masque_par = [*message.masque_par, compte.id]
+                message.save(update_fields=["masque_par"])
+            return {"id": message.id, "pour_tous": False}
+        if message.auteur_compte_id != compte.id:
+            raise ErreurMetier("Vous pouvez supprimer pour tous uniquement vos propres messages.", 403)
+        if message.type == "audio" and (
+            not message.audio or EcouteVocalEquipe.objects.filter(message=message, ecoute_le__isnull=False).exists()
+        ):
+            raise ErreurMetier("Ce vocal a déjà été écouté. Vous pouvez seulement le supprimer pour vous.", 409)
+        if message.audio:
+            message.audio.storage.delete(message.audio.name)
+        message.delete()
+        return {"id": message_id, "pour_tous": True}
 
 
 def ajouter_message(etab: Etablissement, auteur: str, texte: str, auteur_id: int | None = None) -> dict:
     m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id, texte=_verifier_texte(texte))
-    return message_dict(m)
+    return message_dict(m, auteur_id)
 
 
 def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio, audio_type: str) -> dict:
@@ -1118,7 +1154,7 @@ def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio
     EcouteVocalEquipe.objects.bulk_create(
         [EcouteVocalEquipe(message=m, compte_id=compte_id) for compte_id in destinataires]
     )
-    return message_dict(m)
+    return message_dict(m, auteur_id)
 
 
 @transaction.atomic
@@ -1224,7 +1260,32 @@ def messages_prives(compte_id: int, autre_id: int, limite: int = 100) -> list[di
         Q(expediteur_id=compte_id, destinataire_id=autre_id)
         | Q(expediteur_id=autre_id, destinataire_id=compte_id)
     ).order_by("-id")[:limite]
-    return [message_prive_dict(m) for m in reversed(list(lignes))]
+    return [message_prive_dict(m, compte_id) for m in reversed(list(lignes)) if compte_id not in m.masque_par]
+
+
+def supprimer_message_prive(message_id: int, compte: Compte, pour_tous: bool) -> dict:
+    with transaction.atomic():
+        message = MessagePrive.objects.select_for_update().filter(
+            id=message_id,
+            expediteur__etablissement_id=compte.etablissement_id,
+            destinataire__etablissement_id=compte.etablissement_id,
+        ).filter(Q(expediteur=compte) | Q(destinataire=compte)).first()
+        if not message:
+            raise ErreurMetier("Ce message est introuvable ou déjà supprimé.", 404)
+        if not pour_tous:
+            if compte.id not in message.masque_par:
+                message.masque_par = [*message.masque_par, compte.id]
+                message.save(update_fields=["masque_par"])
+            return {"id": message.id, "autre_id": message.destinataire_id if message.expediteur_id == compte.id else message.expediteur_id, "pour_tous": False}
+        if message.expediteur_id != compte.id:
+            raise ErreurMetier("Vous pouvez supprimer pour tous uniquement vos propres messages.", 403)
+        if message.type == "audio" and not message.audio:
+            raise ErreurMetier("Ce vocal a déjà été écouté. Vous pouvez seulement le supprimer pour vous.", 409)
+        autre_id = message.destinataire_id
+        if message.audio:
+            message.audio.storage.delete(message.audio.name)
+        message.delete()
+        return {"id": message_id, "autre_id": autre_id, "pour_tous": True}
 
 
 def appels_manques_non_lus(destinataire_id: int) -> list[dict]:
@@ -1241,7 +1302,7 @@ def _ajouter_message_prive(expediteur_id: int, destinataire_id: int, texte: str,
         texte=_verifier_texte(texte),
         type=type_message,
     )
-    return message_prive_dict(_messages_prives().get(id=m.id))
+    return message_prive_dict(_messages_prives().get(id=m.id), expediteur_id)
 
 
 def ajouter_message_prive(expediteur_id: int, destinataire_id: int, texte: str) -> dict:
@@ -1259,7 +1320,7 @@ def ajouter_vocal_prive(expediteur_id: int, destinataire_id: int, audio, audio_t
         expediteur_id=expediteur_id, destinataire_id=destinataire_id, texte="", type="audio",
         audio=audio, audio_type=audio_type,
     )
-    return message_prive_dict(_messages_prives().get(id=m.id))
+    return message_prive_dict(_messages_prives().get(id=m.id), expediteur_id)
 
 
 def vocal_prive(message_id: int, compte_id: int, autre_id: int) -> MessagePrive | None:
