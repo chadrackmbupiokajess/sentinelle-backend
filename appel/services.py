@@ -34,6 +34,7 @@ from .models import (
     MessagePrive,
     RolePersonnalise,
     Sejour,
+    ServiceEtablissement,
     SessionSoignant,
     TypeEtablissement,
     Urgence,
@@ -764,6 +765,22 @@ def reinitialiser_mot_de_passe(etab: Etablissement, compte_id: int) -> str:
 # ==========================================================================
 # Chambres
 # ==========================================================================
+def lister_services(etab: Etablissement) -> list[dict]:
+    return [{"id": service.id, "nom": service.nom} for service in ServiceEtablissement.objects.filter(etablissement=etab)]
+
+
+def ajouter_service(etab: Etablissement, nom: str) -> dict:
+    nom = " ".join(nom.split())
+    if len(nom) < 2:
+        raise ErreurMetier("Le nom du service doit contenir au moins 2 caractères.")
+    try:
+        with transaction.atomic():
+            service = ServiceEtablissement.objects.create(etablissement=etab, nom=nom)
+    except IntegrityError:
+        raise ErreurMetier("Ce service existe déjà dans cette structure.", 409)
+    return {"id": service.id, "nom": service.nom}
+
+
 def _entier_en_tete(texte: str) -> int:
     """Comme CAST(… AS INTEGER) de SQLite : « 12B » → 12, « A1 » → 0."""
     m = re.match(r"\d+", texte)

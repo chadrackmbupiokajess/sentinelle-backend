@@ -58,6 +58,10 @@ class NouvelleChambre(serializers.Serializer):
     lits = serializers.IntegerField(min_value=1, max_value=40, required=False, default=5)
 
 
+class NouveauService(serializers.Serializer):
+    nom = serializers.CharField(min_length=2, max_length=60, trim_whitespace=True)
+
+
 class NombreLits(serializers.Serializer):
     lits = serializers.IntegerField(min_value=1, max_value=40)
 

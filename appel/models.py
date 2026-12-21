@@ -208,6 +208,21 @@ class JetonPushMobile(models.Model):
 # --------------------------------------------------------------------------
 # Chambres, séjours, appels
 # --------------------------------------------------------------------------
+class ServiceEtablissement(models.Model):
+    etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="services_soins")
+    nom = models.CharField(max_length=60)
+    cree_le = models.DateTimeField(default=maintenant)
+
+    class Meta:
+        ordering = ["nom"]
+        constraints = [
+            models.UniqueConstraint(Lower("nom"), "etablissement", name="service_nom_etab_uniq"),
+        ]
+
+    def __str__(self) -> str:
+        return self.nom
+
+
 class Chambre(models.Model):
     etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="chambres")
     numero = models.CharField(max_length=12)  # « id » dans l'API (ex. « 104 »)

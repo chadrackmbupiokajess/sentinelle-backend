@@ -698,6 +698,18 @@ def admin_chambres(requete):
     return Response(chambre, status=201)
 
 
+@api_view(["GET", "POST"])
+@permission_classes([EstAdministrateur])
+def admin_services(requete):
+    etab = _etab(requete)
+    if requete.method == "GET":
+        return Response(services.lister_services(etab))
+    d = s.valider(s.NouveauService, requete.data)
+    service = services.ajouter_service(etab, d["nom"])
+    _diffuser(requete)
+    return Response(service, status=201)
+
+
 @api_view(["POST"])
 @permission_classes([EstAdministrateur])
 def admin_changer_lits(requete, chambre_id: str):
