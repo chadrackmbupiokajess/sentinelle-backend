@@ -289,10 +289,33 @@ class Alerte(models.Model):
 # --------------------------------------------------------------------------
 # Messagerie
 # --------------------------------------------------------------------------
+class GroupeTransmission(models.Model):
+    """Groupe de transmission rattaché à un établissement. code='medecins' réserve l’accès aux médecins."""
+
+    etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="groupes_transmission")
+    nom = models.CharField(max_length=60)
+    code = models.CharField(max_length=24, null=True, blank=True)
+    ajout_membres_par_tous = models.BooleanField(default=False)
+    membres = models.ManyToManyField(Compte, blank=True, related_name="groupes_transmission")
+    cree_par = models.ForeignKey(Compte, null=True, blank=True, on_delete=models.SET_NULL, related_name="groupes_crees")
+    cree_le = models.DateTimeField(default=maintenant)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["etablissement", "code"],
+                condition=models.Q(code__isnull=False),
+                name="groupe_transmission_systeme_unique",
+            ),
+        ]
+        ordering = ["nom", "id"]
+
+
 class Message(models.Model):
     """Message d'équipe, visible par tous les soignants de l'établissement."""
 
     etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="messages")
+    groupe = models.ForeignKey(GroupeTransmission, null=True, blank=True, on_delete=models.CASCADE, related_name="messages")
     auteur = models.CharField(max_length=60)
     auteur_compte = models.ForeignKey(Compte, on_delete=models.SET_NULL, null=True, blank=True, related_name="messages_equipe")
     texte = models.CharField(max_length=500, blank=True, default="")

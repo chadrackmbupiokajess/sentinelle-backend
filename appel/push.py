@@ -201,13 +201,14 @@ def donnees_message_prive(message: dict, slug: str) -> dict:
     }
 
 
-def donnees_message_equipe(message: dict, slug: str) -> dict:
+def donnees_message_equipe(message: dict, slug: str, groupe_id: int | None = None) -> dict:
+    suffixe_groupe = f"&groupe={groupe_id}" if groupe_id is not None else ""
     return {
         "type": "message_equipe",
         "tag": f"message-equipe-{message['id']}",
         "titre": f"💬 Transmission de {message['auteur']}",
         "corps": "Ouvrez Jessna pour consulter le message de l'équipe.",
-        "url": f"/{slug}?onglet=equipe&section=transmissions&message={message['id']}",
+        "url": f"/{slug}?onglet=equipe&section=transmissions&message={message['id']}{suffixe_groupe}",
         "garder_ouverte": False,
     }
 

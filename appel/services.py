@@ -28,6 +28,7 @@ from .models import (
     Compte,
     EcouteVocalEquipe,
     Etablissement,
+    GroupeTransmission,
     JetonPushMobile,
     LogoEtablissement,
     Message,
@@ -167,7 +168,7 @@ def message_dict(m: Message, compte_id: int | None = None) -> dict:
         m.type == "audio"
         and EcouteVocalEquipe.objects.filter(message_id=m.id, ecoute_le__isnull=False).exists()
     )
-    return {"id": m.id, "auteur": m.auteur, "auteur_id": m.auteur_compte_id, "texte": m.texte,
+    return {"id": m.id, "auteur": m.auteur, "auteur_id": m.auteur_compte_id, "groupe_id": m.groupe_id, "texte": m.texte,
             "cree_le": iso(m.cree_le), "type": m.type, "audio_type": m.audio_type,
             "audio_disponible": audio_disponible, "vocal_expire_le": iso(m.vocal_expire_le),
             "suppression_pour_tous_possible": bool(
@@ -1216,9 +1217,126 @@ def _verifier_texte(texte: str) -> str:
     return texte
 
 
-def messages(etab: Etablissement, limite: int = 80, compte_id: int | None = None) -> list[dict]:
-    lignes = Message.objects.filter(etablissement=etab).order_by("-id")[:limite]
+def messages(etab: Etablissement, limite: int = 80, compte_id: int | None = None, groupe_id: int | None = None) -> list[dict]:
+    lignes = Message.objects.filter(etablissement=etab, groupe_id=groupe_id).order_by("-id")[:limite]
     return [message_dict(m, compte_id) for m in reversed(list(lignes)) if compte_id is None or compte_id not in m.masque_par]
+
+
+def verifier_groupe_transmission(compte: Compte, groupe_id: int) -> GroupeTransmission:
+    groupe = GroupeTransmission.objects.filter(id=groupe_id, etablissement=compte.etablissement).first()
+    if not groupe:
+        raise ErreurMetier("Ce groupe est introuvable.", 404)
+    if groupe.code == "medecins":
+        if compte.role not in ("medecin", "admin"):
+            raise ErreurMetier("Ce groupe est réservé aux médecins.", 403)
+    elif compte.role != "admin" and not groupe.membres.filter(id=compte.id).exists():
+        raise ErreurMetier("Vous ne faites pas partie de ce groupe.", 403)
+    return groupe
+
+
+def _membre_groupe_dict(compte: Compte) -> dict:
+    return {"id": compte.id, "nom": compte.nom, "role": compte.role}
+
+
+def groupes_transmission(compte: Compte) -> list[dict]:
+    medecins, _ = GroupeTransmission.objects.get_or_create(
+        etablissement=compte.etablissement,
+        code="medecins",
+        defaults={"nom": "Médecins"},
+    )
+    actifs = Compte.objects.filter(etablissement=compte.etablissement, statut="actif").order_by("nom", "id")
+    resultat = [{
+        "id": 0,
+        "nom": "Équipe",
+        "code": "equipe",
+        "ajout_membres_par_tous": False,
+        "membres": [_membre_groupe_dict(membre) for membre in actifs],
+        "peut_ajouter": False,
+        "systeme": True,
+    }]
+    if compte.role in ("medecin", "admin"):
+        membres_medecins = actifs.filter(role="medecin")
+        resultat.append({
+            "id": medecins.id,
+            "nom": medecins.nom,
+            "code": "medecins",
+            "ajout_membres_par_tous": False,
+            "membres": [_membre_groupe_dict(membre) for membre in membres_medecins],
+            "peut_ajouter": False,
+            "systeme": True,
+        })
+    groupes = GroupeTransmission.objects.filter(etablissement=compte.etablissement, code__isnull=True).prefetch_related("membres")
+    for groupe in groupes:
+        est_admin = compte.role == "admin"
+        membres = list(groupe.membres.filter(statut="actif").order_by("nom", "id"))
+        est_membre = any(membre.id == compte.id for membre in membres)
+        if not est_admin and not est_membre:
+            continue
+        peut_ajouter = est_admin or (est_membre and groupe.ajout_membres_par_tous)
+        resultat.append({
+            "id": groupe.id,
+            "nom": groupe.nom,
+            "code": None,
+            "ajout_membres_par_tous": groupe.ajout_membres_par_tous,
+            "membres": [_membre_groupe_dict(membre) for membre in membres],
+            "membres_disponibles": (
+                [_membre_groupe_dict(membre) for membre in actifs.exclude(id__in=[m.id for m in membres])]
+                if peut_ajouter else []
+            ),
+            "peut_ajouter": peut_ajouter,
+            "systeme": False,
+        })
+    return resultat
+
+
+def creer_groupe_transmission(compte: Compte, nom: str, membres_ids: list[int], ajout_membres_par_tous: bool) -> GroupeTransmission:
+    nom = nom.strip()
+    if len(nom) < 2 or len(nom) > 60:
+        raise ErreurMetier("Le nom du groupe doit contenir de 2 à 60 caractères.")
+    if GroupeTransmission.objects.filter(etablissement=compte.etablissement, code__isnull=True).count() >= 20:
+        raise ErreurMetier("La limite de 20 groupes personnalisés est atteinte.", 409)
+    membres_ids = set(membres_ids)
+    membres_ids.add(compte.id)
+    membres = list(Compte.objects.filter(etablissement=compte.etablissement, statut="actif", id__in=membres_ids))
+    if len(membres) != len(membres_ids):
+        raise ErreurMetier("Un membre sélectionné est introuvable ou inactif.", 400)
+    groupe = GroupeTransmission.objects.create(
+        etablissement=compte.etablissement, nom=nom,
+        ajout_membres_par_tous=ajout_membres_par_tous, cree_par=compte,
+    )
+    groupe.membres.set(membres)
+    return groupe
+
+
+def modifier_groupe_transmission(groupe: GroupeTransmission, nom: str | None = None, ajout_membres_par_tous: bool | None = None) -> GroupeTransmission:
+    champs = []
+    if nom is not None:
+        nom = nom.strip()
+        if len(nom) < 2 or len(nom) > 60:
+            raise ErreurMetier("Le nom du groupe doit contenir de 2 à 60 caractères.")
+        groupe.nom = nom
+        champs.append("nom")
+    if ajout_membres_par_tous is not None:
+        groupe.ajout_membres_par_tous = ajout_membres_par_tous
+        champs.append("ajout_membres_par_tous")
+    if champs:
+        groupe.save(update_fields=champs)
+    return groupe
+
+
+def modifier_membre_groupe(groupe: GroupeTransmission, compte: Compte, cible_id: int, ajouter: bool) -> None:
+    if groupe.code:
+        raise ErreurMetier("Les membres de ce groupe système sont définis par leur rôle.", 409)
+    est_membre = groupe.membres.filter(id=compte.id).exists()
+    if compte.role != "admin" and (not ajouter or not groupe.ajout_membres_par_tous or not est_membre):
+        raise ErreurMetier("Seuls les administrateurs peuvent gérer les membres de ce groupe.", 403)
+    cible = Compte.objects.filter(id=cible_id, etablissement=compte.etablissement, statut="actif").first()
+    if not cible:
+        raise ErreurMetier("Ce membre est introuvable ou inactif.", 404)
+    if ajouter:
+        groupe.membres.add(cible)
+    else:
+        groupe.membres.remove(cible)
 
 
 def supprimer_message_equipe(message_id: int, compte: Compte, pour_tous: bool) -> dict:
@@ -1226,6 +1344,8 @@ def supprimer_message_equipe(message_id: int, compte: Compte, pour_tous: bool) -
         message = Message.objects.select_for_update().filter(id=message_id, etablissement=compte.etablissement).first()
         if not message:
             raise ErreurMetier("Ce message est introuvable ou déjà supprimé.", 404)
+        if message.groupe_id:
+            verifier_groupe_transmission(compte, message.groupe_id)
         if not pour_tous:
             if compte.id not in message.masque_par:
                 message.masque_par = [*message.masque_par, compte.id]
@@ -1245,20 +1365,29 @@ def supprimer_message_equipe(message_id: int, compte: Compte, pour_tous: bool) -
         return {"id": message_id, "pour_tous": True}
 
 
-def ajouter_message(etab: Etablissement, auteur: str, texte: str, auteur_id: int | None = None) -> dict:
-    m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id, texte=_verifier_texte(texte))
+def ajouter_message(etab: Etablissement, auteur: str, texte: str, auteur_id: int | None = None, groupe: GroupeTransmission | None = None) -> dict:
+    m = Message.objects.create(etablissement=etab, groupe=groupe, auteur=auteur[:60], auteur_compte_id=auteur_id, texte=_verifier_texte(texte))
     return message_dict(m, auteur_id)
 
 
-def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio, audio_type: str) -> dict:
+def ajouter_vocal_equipe(etab: Etablissement, auteur: str, auteur_id: int, audio, audio_type: str, groupe: GroupeTransmission | None = None) -> dict:
     if not audio:
         raise ErreurMetier("L'enregistrement vocal est vide.")
-    m = Message.objects.create(etablissement=etab, auteur=auteur[:60], auteur_compte_id=auteur_id,
+    m = Message.objects.create(etablissement=etab, groupe=groupe, auteur=auteur[:60], auteur_compte_id=auteur_id,
                                texte="", type="audio", audio=audio, audio_type=audio_type,
                                vocal_expire_le=maintenant() + timedelta(days=30))
-    destinataires = Compte.objects.filter(
-        etablissement=etab, statut="actif", role__in=("infirmier", "medecin", "admin")
-    ).exclude(id=auteur_id).values_list("id", flat=True)
+    if groupe and groupe.code == "medecins":
+        destinataires = Compte.objects.filter(
+            etablissement=etab, statut="actif",
+        ).filter(Q(role="medecin") | Q(role="admin")).exclude(id=auteur_id).values_list("id", flat=True)
+    elif groupe:
+        destinataires = Compte.objects.filter(etablissement=etab, statut="actif").filter(
+            Q(groupes_transmission=groupe) | Q(role="admin")
+        ).exclude(id=auteur_id).values_list("id", flat=True)
+    else:
+        destinataires = Compte.objects.filter(
+            etablissement=etab, statut="actif", role__in=("infirmier", "medecin", "admin")
+        ).exclude(id=auteur_id).values_list("id", flat=True)
     EcouteVocalEquipe.objects.bulk_create(
         [EcouteVocalEquipe(message=m, compte_id=compte_id) for compte_id in destinataires]
     )
@@ -1272,6 +1401,8 @@ def confirmer_ecoute_vocal_equipe(message_id: int, compte: Compte) -> bool:
     ).first()
     if not message:
         raise ErreurMetier("Message vocal introuvable.", 404)
+    if message.groupe_id:
+        verifier_groupe_transmission(compte, message.groupe_id)
     if message.auteur_compte_id == compte.id:
         return False
     if not message.audio:
@@ -1280,11 +1411,20 @@ def confirmer_ecoute_vocal_equipe(message_id: int, compte: Compte) -> bool:
     ecoute = EcouteVocalEquipe.objects.filter(message=message, compte=compte).first()
     if not ecoute:
         # Les vocaux crÃ©Ã©s avant l'activation du suivi reÃ§oivent un instantanÃ© des membres actifs.
-        destinataires = Compte.objects.filter(
-            etablissement=message.etablissement,
-            statut="actif",
-            role__in=("infirmier", "medecin", "admin"),
-        ).exclude(id=message.auteur_compte_id).values_list("id", flat=True)
+        if message.groupe_id and message.groupe.code == "medecins":
+            destinataires = Compte.objects.filter(
+                etablissement=message.etablissement, statut="actif",
+            ).filter(Q(role="medecin") | Q(role="admin")).exclude(id=message.auteur_compte_id).values_list("id", flat=True)
+        elif message.groupe_id:
+            destinataires = Compte.objects.filter(etablissement=message.etablissement, statut="actif").filter(
+                Q(groupes_transmission=message.groupe) | Q(role="admin")
+            ).exclude(id=message.auteur_compte_id).values_list("id", flat=True)
+        else:
+            destinataires = Compte.objects.filter(
+                etablissement=message.etablissement,
+                statut="actif",
+                role__in=("infirmier", "medecin", "admin"),
+            ).exclude(id=message.auteur_compte_id).values_list("id", flat=True)
         EcouteVocalEquipe.objects.bulk_create(
             [EcouteVocalEquipe(message=message, compte_id=compte_id) for compte_id in destinataires],
             ignore_conflicts=True,

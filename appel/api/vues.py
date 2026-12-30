@@ -9,6 +9,7 @@ Routes de l'API Sentinelle (mêmes adresses et mêmes réponses que l'ancien bac
 
 from __future__ import annotations
 
+from django.db.models import Q
 from django.http import HttpResponse
 from rest_framework.decorators import api_view, parser_classes, permission_classes
 from rest_framework.response import Response
@@ -276,26 +277,118 @@ def terminer(requete, alerte_id: str):
 @api_view(["GET", "POST"])
 @permission_classes([EstSoignant])
 def messages(requete):
+    groupe = _groupe_transmission_requete(requete)
     if requete.method == "GET":
-        return Response(services.messages(_etab(requete), compte_id=requete.user.id))
+        return Response(services.messages(_etab(requete), compte_id=requete.user.id, groupe_id=groupe.id if groupe else None))
     d = s.valider(s.NouveauMessage, requete.data)
-    message = services.ajouter_message(_etab(requete), requete.user.nom, d["texte"], requete.user.id)
-    temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
-    push.envoyer_etablissement(
-        requete.user.etablissement_id,
-        push.donnees_message_equipe(message, requete.user.etablissement.slug),
-        sauf_compte_id=requete.user.id,
-    )
+    message = services.ajouter_message(_etab(requete), requete.user.nom, d["texte"], requete.user.id, groupe)
+    _diffuser_message_equipe(requete, message, groupe)
     return Response(message, status=201)
+
+
+def _groupe_transmission_requete(requete):
+    valeur = requete.query_params.get("groupe", "0")
+    if valeur == "0":
+        return None
+    if not valeur.isdigit() or int(valeur) < 1:
+        raise ErreurMetier("Groupe de transmission invalide.", 400)
+    return services.verifier_groupe_transmission(requete.user, int(valeur))
+
+
+def _diffuser_message_equipe(requete, message: dict, groupe=None) -> None:
+    if not groupe:
+        temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
+        push.envoyer_etablissement(
+            requete.user.etablissement_id,
+            push.donnees_message_equipe(message, requete.user.etablissement.slug),
+            sauf_compte_id=requete.user.id,
+        )
+        return
+    destinataires = (
+        groupe.etablissement.comptes.filter(statut="actif").filter(Q(role="medecin") | Q(role="admin"))
+        if groupe.code == "medecins"
+        else groupe.etablissement.comptes.filter(statut="actif").filter(
+            Q(id__in=groupe.membres.values_list("id", flat=True)) | Q(role="admin")
+        )
+    )
+    donnees_push = push.donnees_message_equipe(message, requete.user.etablissement.slug, groupe.id)
+    for compte_id in destinataires.exclude(id=requete.user.id).values_list("id", flat=True):
+        temps_reel.a_un_compte(requete.user.etablissement_id, compte_id, {
+            "type": "message_groupe", "groupe_id": groupe.id, "message": message,
+        })
+        push.envoyer_compte(compte_id, donnees_push)
+
+
+@api_view(["GET", "POST"])
+@permission_classes([EstSoignant])
+def groupes_transmission(requete):
+    if requete.method == "GET":
+        return Response(services.groupes_transmission(requete.user))
+    if requete.user.role != "admin":
+        raise ErreurMetier("Seuls les administrateurs peuvent créer un groupe.", 403)
+    nom = requete.data.get("nom")
+    membres_ids = requete.data.get("membres", [])
+    ajout_tous = requete.data.get("ajout_membres_par_tous", False)
+    if not isinstance(nom, str) or not isinstance(membres_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in membres_ids) or not isinstance(ajout_tous, bool):
+        raise ErreurMetier("Informations du groupe invalides.", 400)
+    groupe = services.creer_groupe_transmission(requete.user, nom, membres_ids, ajout_tous)
+    return Response(next(g for g in services.groupes_transmission(requete.user) if g["id"] == groupe.id), status=201)
+
+
+@api_view(["PATCH", "DELETE"])
+@permission_classes([EstSoignant])
+def modifier_groupe_transmission(requete, groupe_id: int):
+    if requete.user.role != "admin":
+        raise ErreurMetier("Seuls les administrateurs peuvent modifier les paramètres du groupe.", 403)
+    groupe = services.verifier_groupe_transmission(requete.user, groupe_id)
+    if groupe.code:
+        raise ErreurMetier("Les paramètres des groupes système ne peuvent pas être modifiés.", 409)
+    if requete.method == "DELETE":
+        for vocal in groupe.messages.filter(audio__gt="").only("audio"):
+            vocal.audio.storage.delete(vocal.audio.name)
+        groupe.delete()
+        return Response(status=204)
+    nom = requete.data.get("nom")
+    ajout_tous = requete.data.get("ajout_membres_par_tous")
+    if nom is not None and not isinstance(nom, str):
+        raise ErreurMetier("Nom de groupe invalide.", 400)
+    if ajout_tous is not None and not isinstance(ajout_tous, bool):
+        raise ErreurMetier("Paramètre d’ajout des membres invalide.", 400)
+    groupe = services.modifier_groupe_transmission(groupe, nom, ajout_tous)
+    return Response(next(g for g in services.groupes_transmission(requete.user) if g["id"] == groupe.id))
+
+
+@api_view(["POST"])
+@permission_classes([EstSoignant])
+def modifier_membre_groupe_transmission(requete, groupe_id: int):
+    groupe = services.verifier_groupe_transmission(requete.user, groupe_id)
+    compte_id = requete.data.get("compte_id")
+    retirer = requete.data.get("retirer", False)
+    if not isinstance(compte_id, int) or isinstance(compte_id, bool) or not isinstance(retirer, bool):
+        raise ErreurMetier("Membre à ajouter ou retirer invalide.", 400)
+    services.modifier_membre_groupe(groupe, requete.user, compte_id, not retirer)
+    return Response(next(g for g in services.groupes_transmission(requete.user) if g["id"] == groupe.id))
 
 
 @api_view(["POST"])
 @permission_classes([EstSoignant])
 def supprimer_message_equipe(requete, message_id: int):
     pour_tous = requete.data.get("pour_tous") is True
+    message = services.Message.objects.filter(id=message_id, etablissement=requete.user.etablissement).select_related("groupe").first()
     resultat = services.supprimer_message_equipe(message_id, requete.user, pour_tous)
-    evenement = {"type": "message_supprime", "conversation": "equipe", "ids": [message_id], "pour_tous": pour_tous}
-    if pour_tous:
+    evenement = {"type": "message_supprime", "conversation": "equipe", "ids": [message_id], "pour_tous": pour_tous,
+                 "groupe_id": message.groupe_id if message else None}
+    if pour_tous and message and message.groupe_id:
+        destinataires = (
+            message.groupe.etablissement.comptes.filter(statut="actif").filter(Q(role="medecin") | Q(role="admin"))
+            if message.groupe.code == "medecins"
+            else message.groupe.etablissement.comptes.filter(statut="actif").filter(
+                Q(id__in=message.groupe.membres.values_list("id", flat=True)) | Q(role="admin")
+            )
+        )
+        for compte_id in destinataires.values_list("id", flat=True):
+            temps_reel.a_un_compte(requete.user.etablissement_id, compte_id, evenement)
+    elif pour_tous:
         temps_reel.aux_soignants(requete.user.etablissement_id, evenement)
     else:
         temps_reel.a_un_compte(requete.user.etablissement_id, requete.user.id, evenement)
@@ -306,6 +399,7 @@ def supprimer_message_equipe(requete, message_id: int):
 @parser_classes([])
 @permission_classes([EstSoignant])
 def vocal_equipe(requete):
+    groupe = _groupe_transmission_requete(requete)
     audio_type = requete.META.get("CONTENT_TYPE", "").split(";", 1)[0].strip().lower()
     if audio_type not in TYPES_AUDIO_AUTORISES:
         raise ErreurMetier("Format audio non pris en charge.", 415)
@@ -320,10 +414,8 @@ def vocal_equipe(requete):
             raise ErreurMetier("L'enregistrement vocal est vide.")
         flux.seek(0)
         message = services.ajouter_vocal_equipe(_etab(requete), requete.user.nom, requete.user.id,
-                                                 File(flux, name=f"vocal.{extensions[audio_type]}"), audio_type)
-    temps_reel.aux_soignants(requete.user.etablissement_id, {"type": "message", "message": message})
-    push.envoyer_etablissement(requete.user.etablissement_id,
-        push.donnees_message_equipe(message, requete.user.etablissement.slug), sauf_compte_id=requete.user.id)
+                                                 File(flux, name=f"vocal.{extensions[audio_type]}"), audio_type, groupe)
+    _diffuser_message_equipe(requete, message, groupe)
     return Response(message, status=201)
 
 
@@ -333,6 +425,8 @@ def lire_vocal_equipe(requete, message_id: int):
     vocal = services.Message.objects.filter(id=message_id, etablissement=_etab(requete), type="audio").first()
     if not vocal or not vocal.audio:
         raise ErreurMetier("Message vocal introuvable.", 404)
+    if vocal.groupe_id:
+        services.verifier_groupe_transmission(requete.user, vocal.groupe_id)
     from django.http import FileResponse
     try:
         fichier = vocal.audio.open("rb")
