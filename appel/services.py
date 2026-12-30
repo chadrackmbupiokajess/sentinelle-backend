@@ -392,14 +392,19 @@ def premier_compte() -> bool:
 def contacts_medicaux(etab: Etablissement) -> list[dict]:
     comptes = Compte.objects.filter(
         etablissement=etab, statut="actif", role__in=("infirmier", "medecin", "admin")
-    ).values("id", "nom", "role")
+    ).select_related("role_personnalise")
     return [
         {
-            "id": c["id"],
-            "nom": c["nom"],
-            "role": "medecin" if c["role"] in ("medecin", "admin") else "infirmier",
+            "id": c.id,
+            "nom": c.nom,
+            # Keep the permission role stable, and expose the custom display label separately.
+            "role": "medecin" if c.role in ("medecin", "admin") else "infirmier",
+            "role_personnalise": (
+                {"code": c.role_personnalise.code, "nom": c.role_personnalise.nom}
+                if c.role_personnalise_id else None
+            ),
         }
-        for c in sorted(comptes, key=lambda c: c["nom"].lower())
+        for c in sorted(comptes, key=lambda c: c.nom.lower())
     ]
 
 
@@ -1235,7 +1240,15 @@ def verifier_groupe_transmission(compte: Compte, groupe_id: int) -> GroupeTransm
 
 
 def _membre_groupe_dict(compte: Compte) -> dict:
-    return {"id": compte.id, "nom": compte.nom, "role": compte.role}
+    return {
+        "id": compte.id,
+        "nom": compte.nom,
+        "role": compte.role,
+        "role_personnalise": (
+            {"code": compte.role_personnalise.code, "nom": compte.role_personnalise.nom}
+            if compte.role_personnalise_id else None
+        ),
+    }
 
 
 def groupes_transmission(compte: Compte) -> list[dict]:
@@ -1244,7 +1257,7 @@ def groupes_transmission(compte: Compte) -> list[dict]:
         code="medecins",
         defaults={"nom": "Médecins"},
     )
-    actifs = Compte.objects.filter(etablissement=compte.etablissement, statut="actif").order_by("nom", "id")
+    actifs = Compte.objects.filter(etablissement=compte.etablissement, statut="actif").select_related("role_personnalise").order_by("nom", "id")
     resultat = [{
         "id": 0,
         "nom": "Équipe",
