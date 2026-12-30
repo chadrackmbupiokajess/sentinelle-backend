@@ -184,7 +184,7 @@ if env_bool("SENTINELLE_HTTPS"):
 # Sentinelle
 # --------------------------------------------------------------------------
 SENTINELLE_SESSION_JOURS = int(env("SENTINELLE_SESSION_JOURS", "0"))  # 0 = jusqu'à la déconnexion
-SENTINELLE_VERSION_MOBILE = "2.0.3"
+SENTINELLE_VERSION_MOBILE = "2.0.4"
 SENTINELLE_APK_URL = "https://github.com/chadrackmbupiokajess/Application/releases/download/Jessna_App/jstl.apk"
 SENTINELLE_SEJOUR_JOURS = int(env("SENTINELLE_SEJOUR_JOURS", "30"))
 SENTINELLE_LITS = int(env("SENTINELLE_LITS", "5"))
