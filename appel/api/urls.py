@@ -6,6 +6,7 @@ from . import vues_plateforme as p
 urlpatterns = [
     path("sante", v.sante),
     path("config", v.config),
+    path("mobile/version", v.version_mobile),
     # Établissements : page publique et activation (code à usage unique)
     path("etablissements/code/verifier", v.verifier_code_acces_etablissement),
     path("etablissements/<str:adresse>", v.etablissement_public),

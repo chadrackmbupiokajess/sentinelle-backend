@@ -60,6 +60,17 @@ def config(requete):
 
 
 @api_view(["GET"])
+def version_mobile(requete):
+    """Informations publiques permettant à JSTL de signaler une nouvelle version Android."""
+    from django.conf import settings
+
+    return Response({
+        "version": settings.SENTINELLE_VERSION_MOBILE,
+        "apk_url": settings.SENTINELLE_APK_URL,
+    })
+
+
+@api_view(["GET"])
 def etablissement_public(requete, adresse: str):
     """Page d'un établissement (localhost:3000/<adresse>) : nom, type et vocabulaire."""
     etab = services.etablissement_par_adresse(adresse)
