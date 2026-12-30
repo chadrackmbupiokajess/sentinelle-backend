@@ -677,8 +677,6 @@ def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) ->
         role_base = role_personnalise.niveau_acces
     elif role not in ("infirmier", "medecin", "admin"):
         raise ErreurMetier("Rôle inconnu.")
-    elif not RolePersonnalise.objects.filter(etablissement=etab, role_base=role).exists():
-        raise ErreurMetier("Ce rôle n’est plus disponible dans cette structure.", 404)
     with transaction.atomic():
         compte = _exiger_compte(etab, compte_id)
         if compte.role == "admin" and role_base != "admin" and compte.statut == "actif" and _admins_actifs(etab) <= 1:
