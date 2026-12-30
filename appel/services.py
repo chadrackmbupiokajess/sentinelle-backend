@@ -90,7 +90,7 @@ def compte_public(c: Compte) -> dict:
         "nom": c.nom,
         "role": c.role,
         "role_personnalise": (
-            {"code": c.role_personnalise.code, "nom": c.role_personnalise.nom}
+                {"code": c.role_personnalise.code, "nom": c.role_personnalise.nom, "niveau_acces": c.role_personnalise.niveau_acces}
             if c.role_personnalise_id else None
         ),
         "statut": c.statut,
@@ -400,7 +400,7 @@ def contacts_medicaux(etab: Etablissement) -> list[dict]:
             # Keep the permission role stable, and expose the custom display label separately.
             "role": "medecin" if c.role in ("medecin", "admin") else "infirmier",
             "role_personnalise": (
-                {"code": c.role_personnalise.code, "nom": c.role_personnalise.nom}
+                {"code": c.role_personnalise.code, "nom": c.role_personnalise.nom, "niveau_acces": c.role_personnalise.niveau_acces}
                 if c.role_personnalise_id else None
             ),
         }
@@ -674,7 +674,7 @@ def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) ->
             )
         except (ValueError, RolePersonnalise.DoesNotExist):
             raise ErreurMetier("Rôle personnalisé introuvable dans cette structure.", 404)
-        role_base = "infirmier"
+        role_base = role_personnalise.niveau_acces
     elif role not in ("infirmier", "medecin", "admin"):
         raise ErreurMetier("Rôle inconnu.")
     elif not RolePersonnalise.objects.filter(etablissement=etab, role_base=role).exists():
@@ -692,10 +692,13 @@ def changer_role(etab: Etablissement, compte_id: int, role: str, par: Compte) ->
 
 
 def lister_roles_personnalises(etab: Etablissement) -> list[dict]:
-    return [{"id": role.id, "code": role.code, "nom": role.nom} for role in RolePersonnalise.objects.filter(etablissement=etab)]
+    return [
+        {"id": role.id, "code": role.code, "nom": role.nom, "niveau_acces": role.role_base or role.niveau_acces}
+        for role in RolePersonnalise.objects.filter(etablissement=etab)
+    ]
 
 
-def creer_role_personnalise(etab: Etablissement, nom: str) -> dict:
+def creer_role_personnalise(etab: Etablissement, nom: str, niveau_acces: str = "infirmier") -> dict:
     nom = nom.strip()
     if len(nom) < 2:
         raise ErreurMetier("Le nom du rôle doit contenir au moins 2 caractères.")
@@ -703,15 +706,17 @@ def creer_role_personnalise(etab: Etablissement, nom: str) -> dict:
         raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
     try:
         with transaction.atomic():
-            role, cree = RolePersonnalise.objects.get_or_create(etablissement=etab, nom=nom)
+            role, cree = RolePersonnalise.objects.get_or_create(
+                etablissement=etab, nom=nom, defaults={"niveau_acces": niveau_acces}
+            )
             if not cree:
                 raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
     except IntegrityError:
         raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
-    return {"id": role.id, "code": role.code, "nom": role.nom}
+    return {"id": role.id, "code": role.code, "nom": role.nom, "niveau_acces": role.niveau_acces}
 
 
-def modifier_role_personnalise(etab: Etablissement, role_id: int, nom: str) -> dict:
+def modifier_role_personnalise(etab: Etablissement, role_id: int, nom: str, niveau_acces: str | None = None) -> dict:
     nom = nom.strip()
     if len(nom) < 2 or len(nom) > 40:
         raise ErreurMetier("Le nom du rôle doit contenir entre 2 et 40 caractères.")
@@ -724,10 +729,15 @@ def modifier_role_personnalise(etab: Etablissement, role_id: int, nom: str) -> d
             if RolePersonnalise.objects.filter(etablissement=etab, nom__iexact=nom).exclude(id=role_id).exists():
                 raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
             role.nom = nom
-            role.save(update_fields=["nom"])
+            champs_modifies = ["nom"]
+            if role.role_base is None and niveau_acces is not None:
+                role.niveau_acces = niveau_acces
+                champs_modifies.append("niveau_acces")
+                Compte.objects.filter(etablissement=etab, role_personnalise=role).update(role=niveau_acces)
+            role.save(update_fields=champs_modifies)
     except IntegrityError:
         raise ErreurMetier("Un rôle porte déjà ce nom dans cette structure.", 409)
-    return {"id": role.id, "code": role.code, "nom": role.nom}
+    return {"id": role.id, "code": role.code, "nom": role.nom, "niveau_acces": role.role_base or role.niveau_acces}
 
 
 def supprimer_role_personnalise(etab: Etablissement, role_id: int) -> list[int]:
@@ -1245,7 +1255,7 @@ def _membre_groupe_dict(compte: Compte) -> dict:
         "nom": compte.nom,
         "role": compte.role,
         "role_personnalise": (
-            {"code": compte.role_personnalise.code, "nom": compte.role_personnalise.nom}
+            {"code": compte.role_personnalise.code, "nom": compte.role_personnalise.nom, "niveau_acces": compte.role_personnalise.niveau_acces}
             if compte.role_personnalise_id else None
         ),
     }

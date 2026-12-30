@@ -86,6 +86,7 @@ class RolePersonnalise(models.Model):
     etablissement = models.ForeignKey(Etablissement, on_delete=models.CASCADE, related_name="roles_personnalises")
     nom = models.CharField(max_length=40)
     role_base = models.CharField(max_length=20, choices=ROLES_BASE, null=True, blank=True)
+    niveau_acces = models.CharField(max_length=20, choices=(("infirmier", "Infirmier"), ("medecin", "MÃ©decin")), default="infirmier")
     cree_le = models.DateTimeField(default=maintenant)
 
     class Meta:

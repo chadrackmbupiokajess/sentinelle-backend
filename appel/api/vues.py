@@ -722,7 +722,7 @@ def admin_roles(requete):
     if requete.method == "GET":
         return Response(services.lister_roles_personnalises(_etab(requete)))
     d = s.valider(s.NouveauRolePersonnalise, requete.data)
-    role = services.creer_role_personnalise(_etab(requete), d["nom"])
+    role = services.creer_role_personnalise(_etab(requete), d["nom"], d.get("niveau_acces", "infirmier"))
     _diffuser(requete)
     return Response(role, status=201)
 
@@ -738,7 +738,12 @@ def admin_role_personnalise(requete, role_id: int):
         _diffuser(requete)
         return Response(status=204)
     d = s.valider(s.NouveauRolePersonnalise, requete.data)
-    role = services.modifier_role_personnalise(etab, role_id, d["nom"])
+    comptes = []
+    if "niveau_acces" in d:
+        comptes = list(etab.comptes.filter(role_personnalise_id=role_id).values_list("id", flat=True))
+    role = services.modifier_role_personnalise(etab, role_id, d["nom"], d.get("niveau_acces"))
+    for compte_id in comptes:
+        temps_reel.fermer_compte(requete.user.etablissement_id, compte_id)
     _diffuser(requete)
     return Response(role)
 

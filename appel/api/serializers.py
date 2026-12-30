@@ -49,6 +49,7 @@ class NouveauRole(serializers.Serializer):
 
 class NouveauRolePersonnalise(serializers.Serializer):
     nom = serializers.CharField(min_length=2, max_length=40, trim_whitespace=True)
+    niveau_acces = serializers.ChoiceField(choices=("infirmier", "medecin"), required=False)
 
 
 class NouvelleChambre(serializers.Serializer):
