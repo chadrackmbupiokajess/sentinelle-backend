@@ -72,7 +72,9 @@ def duree_sejour() -> timedelta:
     return timedelta(days=settings.SENTINELLE_SEJOUR_JOURS)
 
 
-def expiration_session(t: datetime) -> datetime:
+def expiration_session(t: datetime, permanente: bool = False) -> datetime:
+    if permanente:
+        return EXPIRATION_PERMANENTE
     jours = settings.SENTINELLE_SESSION_JOURS
     return t + timedelta(days=jours) if jours > 0 else EXPIRATION_PERMANENTE
 
@@ -493,7 +495,7 @@ def authentifier(identifiant: str, mot_de_passe: str, adresse: str | None = None
 
 
 # ----------------------------------------------------------------- sessions
-def creer_session(compte: Compte, appareil: str = "") -> str:
+def creer_session(compte: Compte, appareil: str = "", permanente: bool = False) -> str:
     jeton = nouveau_jeton()
     t = maintenant()
     SessionSoignant.objects.create(
@@ -501,7 +503,7 @@ def creer_session(compte: Compte, appareil: str = "") -> str:
         compte=compte,
         cree_le=t,
         vu_le=t,
-        expire_le=expiration_session(t),
+        expire_le=expiration_session(t, permanente=permanente),
         appareil=appareil[:120],
     )
     SessionSoignant.objects.filter(expire_le__lt=t).delete()  # ménage
@@ -523,9 +525,10 @@ def compte_par_jeton(jeton: str | None) -> Compte | None:
     compte = session.compte
     if compte.statut != "actif" or not compte.etablissement_id or not compte.etablissement.actif:
         return None
-    if t - session.vu_le > timedelta(hours=1):
+    expiration = expiration_session(t, permanente=True)
+    if session.expire_le != expiration or t - session.vu_le > timedelta(hours=1):
         SessionSoignant.objects.filter(empreinte=session.empreinte).update(
-            vu_le=t, expire_le=expiration_session(t)
+            vu_le=t, expire_le=expiration
         )
     return compte
 

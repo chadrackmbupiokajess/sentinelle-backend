@@ -131,7 +131,7 @@ def activer(requete):
         if e.code == 404:
             lim_etablissement_faux_ip.compter(adresse)
         raise
-    jeton = services.creer_session(compte, requete.META.get("HTTP_USER_AGENT", ""))
+    jeton = services.creer_session(compte, requete.META.get("HTTP_USER_AGENT", ""), permanente=True)
     return Response({"compte": services.compte_public(compte), "jeton": jeton, "en_attente": False}, status=201)
 
 
@@ -151,7 +151,7 @@ def connexion(requete):
         raise ErreurMetier("Trop de tentatives depuis cet appareil. Réessayez dans quelques minutes.", 429)
     d = s.valider(s.Connexion, requete.data)
     compte = services.authentifier(d["identifiant"], d["mot_de_passe"], d["etablissement"] or None)
-    jeton = services.creer_session(compte, requete.META.get("HTTP_USER_AGENT", ""))
+    jeton = services.creer_session(compte, requete.META.get("HTTP_USER_AGENT", ""), permanente=True)
     return Response({"jeton": jeton, "compte": services.compte_public(compte)})
 
 
